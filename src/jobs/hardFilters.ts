@@ -6,6 +6,9 @@
 import { DISCOVER } from "../config.js";
 import { ageDays, type Job } from "./normalize.js";
 import { isWalled } from "./walled.js";
+import type { RoleLevel } from "../profile/schema.js";
+import { README_LISTS } from "../sources/githubReadme.js";
+import { SIMPLIFY_LISTS } from "../sources/simplify.js";
 
 const NON_SOFTWARE_TITLE =
   /\b(hardware|mechanical|electrical|civil|chemical|aerospace|manufacturing|industrial|process|structural|rf|asic|fpga|pcb|silicon|analog|mixed[- ]signal|product manager|program manager|project manager|technical program|product design|ux|ui designer|graphic|marketing|sales|recruit|finance intern|accounting|legal|hr |human resources|supply chain|operations analyst|business analyst|data analyst|quant|trading|phd|postdoc|technician|physical|optics|photonics|materials|biomed|clinical|nurse|teacher)\b/i;
@@ -45,6 +48,37 @@ export function countryOfLocations(locations: string[]): "Canada" | "United Stat
   const all = readable(locations);
   if (CA_PROVINCE.test(all) || /\bCAN\b/.test(all)) return "Canada";
   if (US_STATE.test(all) || US_CITY.test(all)) return "United States";
+  return null;
+}
+
+const INTERN_TITLE = /\b(intern|interns|internship|internships|co-?op|work term|placement|werkstudent|praktikum|apprentice|apprenticeship)\b/i;
+const NEW_GRAD_TITLE = /\b(new grad|new grads|new graduate|new graduates|recent grad|recent graduate|university grad|university graduate|entry[- ]level|early[- ]career)\b/i;
+/** The lists a posting can come from (its `source`, joined with "+") that hold only new-grad roles, and the ones that hold only internships. */
+const NEW_GRAD_LISTS: string[] = [SIMPLIFY_LISTS.new_grad];
+const INTERNSHIP_LISTS: string[] = [SIMPLIFY_LISTS.internship, ...Object.keys(README_LISTS)];
+
+/** Why a job is skipped when it is a kind of role the person left out of `preferences.levels`. */
+export const UNWANTED_LEVEL: Record<RoleLevel, string> = {
+  new_grad: "new grad role, not an internship",
+  internship: "internship, not a new grad role",
+};
+
+/**
+ * Why a posting is skipped when it is a kind of role the person did not ask for (`preferences.levels`),
+ * as far as code can tell: a title that says intern, a title that says new grad, or a posting found
+ * only on a new-grad list whose title never says intern. Anything less certain is left to the rating.
+ */
+export function levelReason(job: Pick<Job, "title" | "source">, levels: readonly RoleLevel[] | undefined): string | null {
+  if (!levels?.length) return null;
+  const intern = INTERN_TITLE.test(job.title);
+  const newGrad = NEW_GRAD_TITLE.test(job.title);
+  if (!levels.includes("new_grad")) {
+    if (newGrad && !intern) return UNWANTED_LEVEL.new_grad;
+    const lists = job.source.split("+");
+    const newGradListed = lists.some((s) => NEW_GRAD_LISTS.includes(s)) && !lists.some((s) => INTERNSHIP_LISTS.includes(s));
+    if (newGradListed && !intern) return "from a new-grad list, not an internship";
+  }
+  if (!levels.includes("internship") && intern && !newGrad) return UNWANTED_LEVEL.internship;
   return null;
 }
 

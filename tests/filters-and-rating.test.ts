@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { DISCOVER } from "../src/config.js";
 import { isEarlyCareerTitle } from "../src/discover.js";
-import { countryOfLocations, locationTier, preFilter } from "../src/jobs/hardFilters.js";
+import { countryOfLocations, levelReason, locationTier, preFilter } from "../src/jobs/hardFilters.js";
 import type { Job } from "../src/jobs/normalize.js";
 import { FIT_QUESTIONS, fitQuestions, ratingContext, scoreFromAnswers } from "../src/jobs/rate.js";
 import { ProfileSchema, usStatus } from "../src/profile/schema.js";
@@ -48,6 +48,32 @@ describe("countryOfLocations", () => {
     expect(countryOfLocations(["DE-BW-STUTENSEE"])).toBeNull();
     expect(countryOfLocations(["US-NY-New York"])).toBe("United States");
     expect(countryOfLocations(["CA-ON-Toronto"])).toBe("Canada");
+  });
+});
+
+describe("levelReason", () => {
+  const internsOnly = ["internship"] as const;
+  it("keeps everything when the profile names no levels", () => {
+    expect(levelReason(job({ title: "Software Engineer, New Grad", source: "simplify-newgrad" }), undefined)).toBeNull();
+  });
+  it("skips a new grad role for someone who wants an internship", () => {
+    expect(levelReason(job({ title: "Software Engineer, New Grad 2027" }), internsOnly)).toMatch(/new grad role/);
+    expect(levelReason(job({ title: "Entry-Level Software Developer" }), internsOnly)).toMatch(/new grad role/);
+  });
+  it("skips a posting found only on a new-grad list whose title never says intern", () => {
+    const program = job({ title: "Technology Development Program - Software Engineering", source: "simplify-newgrad" });
+    expect(levelReason(program, internsOnly)).toMatch(/new-grad list/);
+    expect(levelReason({ ...program, source: "simplify-newgrad+greenhouse:acme" }, internsOnly)).toMatch(/new-grad list/);
+  });
+  it("keeps an internship even when a new-grad list also carries it, or its text mentions graduates", () => {
+    expect(levelReason(job({ title: "Software Engineer Intern", source: "simplify-newgrad" }), internsOnly)).toBeNull();
+    expect(levelReason(job({ title: "Technology Program", source: "simplify-internships+simplify-newgrad" }), internsOnly)).toBeNull();
+    expect(levelReason(job({ title: "Early Career Software Engineering Internship" }), internsOnly)).toBeNull();
+  });
+  it("skips an internship for someone who wants only new grad roles", () => {
+    expect(levelReason(job({ title: "Software Engineer Intern" }), ["new_grad"])).toMatch(/internship/);
+    expect(levelReason(job({ title: "Software Engineer, New Grad" }), ["new_grad"])).toBeNull();
+    expect(levelReason(job({ title: "Software Engineer Intern" }), ["internship", "new_grad"])).toBeNull();
   });
 });
 
@@ -142,6 +168,16 @@ describe("scoreFromAnswers", () => {
     expect(scoreFromAnswers(job({ locations: ["SF"] }), answers({ work_auth: { choice: "us_no_sponsorship", confidence: 0.8 } }), now, { authorized: true, citizen: false, requireSearchMatch: false }).skipReason).toBeNull();
     expect(scoreFromAnswers(job({ locations: ["SF"] }), answers({ work_auth: { choice: "us_citizenship_required", confidence: 0.8 } }), now, { authorized: true, citizen: true, requireSearchMatch: false }).skipReason).toBeNull();
     expect(scoreFromAnswers(job(), answers({ requires_references: { noul: 0.95 } }), now).skipReason).toMatch(/references/);
+  });
+  it("skips a role JEV is sure is new grad only when the profile wants internships", () => {
+    const newGrad = answers({ level: { choice: "new_grad", confidence: 0.9 } });
+    const internsOnly = { ...SEARCHING, requireSearchMatch: false, levels: ["internship"] as const };
+    expect(scoreFromAnswers(job(), newGrad, now).skipReason).toBeNull();
+    expect(scoreFromAnswers(job(), newGrad, now, internsOnly).skipReason).toBe("new grad role, not an internship");
+    expect(scoreFromAnswers(job(), answers({ level: { choice: "new_grad", confidence: 0.4 } }), now, internsOnly).skipReason).toBeNull();
+    expect(scoreFromAnswers(job(), answers(), now, internsOnly).skipReason).toBeNull();
+    const profile = exampleProfile();
+    expect(ratingContext({ ...profile, preferences: { ...profile.preferences, levels: ["internship"] } }).levels).toEqual(["internship"]);
   });
   it("only trusts the account signal when the ATS is unknown", () => {
     expect(scoreFromAnswers(job({ ats: "greenhouse" }), answers({ needs_account: { noul: 0.95 } }), now).skipReason).toBeNull();

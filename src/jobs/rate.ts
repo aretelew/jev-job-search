@@ -7,8 +7,8 @@ import { FIT_WEIGHTS, GRADUATION_MISMATCH_MULTIPLIER, LOCATION_MULTIPLIER, RECEN
 import type { JevClient } from "../jev/client.js";
 import { choice, noul, score, scoreToUnit } from "../jev/questions.js";
 import type { Answer, ChoiceAnswer, NoulAnswer, Questions, ScoreAnswer } from "../jev/types.js";
-import { monthName, sponsorshipLater, usStatus, type Profile } from "../profile/schema.js";
-import { locationTier, type LocationTier } from "./hardFilters.js";
+import { monthName, RoleLevel, sponsorshipLater, usStatus, type Profile } from "../profile/schema.js";
+import { locationTier, UNWANTED_LEVEL, type LocationTier } from "./hardFilters.js";
 import { ageDays, type Job } from "./normalize.js";
 import { hashOf, type KeyedCache } from "../util/cache.js";
 
@@ -151,11 +151,19 @@ export async function rateJob(jev: JevClient, job: Job, profile: Profile, now = 
 }
 
 /** What about the candidate decides a rating, beside the answers: their US status, and whether their search conditions must be met. */
-export type RatingContext = { authorized: boolean; citizen: boolean; requireSearchMatch: boolean };
+/** levels: the kinds of role the person wants (`preferences.levels`); left out, any. */
+export type RatingContext = { authorized: boolean; citizen: boolean; requireSearchMatch: boolean; levels?: readonly RoleLevel[] };
 const NO_CONTEXT: RatingContext = { authorized: false, citizen: false, requireSearchMatch: false };
 
 export function ratingContext(profile: Pick<Profile, "workAuthorization" | "preferences">): RatingContext {
-  return { ...usStatus(profile), requireSearchMatch: !!profile.preferences.searchRequirements };
+  return { ...usStatus(profile), requireSearchMatch: !!profile.preferences.searchRequirements, ...(profile.preferences.levels ? { levels: profile.preferences.levels } : {}) };
+}
+
+/** The kind of role JEV read the posting as, with confidence, when the person left it out of `preferences.levels`. */
+function unwantedLevel(level: ChoiceAnswer | undefined, levels: readonly RoleLevel[] | undefined): RoleLevel | null {
+  if (!levels?.length || !level || level.confidence < DISCOVER.levelSkipConfidence) return null;
+  const read = RoleLevel.safeParse(level.choice);
+  return read.success && !levels.includes(read.data) ? read.data : null;
 }
 
 export function scoreFromAnswers(job: Job, answers: Record<string, Answer>, now = new Date(), ctx: RatingContext = NO_CONTEXT): FitResult {
@@ -169,10 +177,12 @@ export function scoreFromAnswers(job: Job, answers: Record<string, Answer>, now 
   const codeTier = locationTier(job.locations);
   const tier: LocationTier = codeTier !== "unclear" ? codeTier : (c("location_tier").choice as LocationTier);
 
+  const unwanted = unwantedLevel(c("level"), ctx.levels);
   let skipReason: string | null = null;
   if (ctx.requireSearchMatch && n("search_requirements_met") < DISCOVER.searchMatchConfidence) skipReason = "contradicts your mandatory search conditions";
   else if (n("is_software_role") < DISCOVER.softwareRoleMin) skipReason = "not a software role";
   else if (c("level").choice === "experienced" && c("level").confidence >= 0.6) skipReason = "requires professional experience";
+  else if (unwanted) skipReason = UNWANTED_LEVEL[unwanted];
   else if (n("is_unpaid") > 0.7) skipReason = "unpaid";
   else if (n("needs_advanced_degree") > 0.7) skipReason = "advanced degree required";
   else if (c("work_auth").choice === "us_no_sponsorship" && c("work_auth").confidence >= 0.5 && !us.authorized) skipReason = "US role, no sponsorship";

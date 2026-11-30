@@ -156,6 +156,11 @@ export const DISCOVER = {
    * jobs, 0.5 keeps 115 and lets 8 unwanted ones through, most of which other rules catch.
    */
   searchMatchConfidence: 0.5,
+  /**
+   * How sure the rater must be that a posting is a new grad role (or an internship) to skip it for a
+   * person whose preferences.levels leave that kind out. The same bar as "requires professional experience".
+   */
+  levelSkipConfidence: 0.6,
   /** The rater's "is this a software role" confidence below which a job is skipped as not software. */
   softwareRoleMin: 0.5,
   /** Only postings this fresh are considered. */

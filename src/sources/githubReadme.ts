@@ -131,14 +131,16 @@ function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** The README lists read, by source tag. Every one of them lists internships only. */
+export const README_LISTS = {
+  "canadian-2027": DISCOVER.sources.canadianInternships2027,
+  "vansh-2027": DISCOVER.sources.vanshSummer2027,
+  "canada-summer-2027": DISCOVER.sources.canadaSummer2027,
+};
+
 export async function fetchReadmeSources(): Promise<Job[]> {
-  const pairs: Array<[string, string]> = [
-    ["canadian-2027", DISCOVER.sources.canadianInternships2027],
-    ["vansh-2027", DISCOVER.sources.vanshSummer2027],
-    ["canada-summer-2027", DISCOVER.sources.canadaSummer2027],
-  ];
   const out: Job[] = [];
-  for (const [source, url] of pairs) {
+  for (const [source, url] of Object.entries(README_LISTS)) {
     try {
       const md = await getText(url, { cacheMs: 30 * 60_000 });
       out.push(...parseReadmeTable(md, source));

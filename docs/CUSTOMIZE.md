@@ -18,7 +18,7 @@ Jobs come from public lists on GitHub (the SimplifyJobs internship and new-grad 
 
 ## Which jobs it keeps
 
-The filters and the scoring are in `src/config.ts`: early-career titles only, the countries you may work in, how much a Vancouver, Canadian, remote or US posting is worth to you, and how old a posting may be (`/discover --max-age 30`). A posting that prefers another graduation date is ranked lower, not dropped: whether to apply is your decision.
+The filters and the scoring are in `src/config.ts`: early-career titles only, the countries you may work in, how much a Vancouver, Canadian, remote or US posting is worth to you, and how old a posting may be (`/discover --max-age 30`). `preferences.levels` in your profile says whether you want internships, new grad roles or both: a role of the other kind is skipped. A posting that prefers another graduation date is ranked lower, not dropped: whether to apply is your decision.
 
 ## Custom resume and cover letter templates
 

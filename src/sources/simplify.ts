@@ -10,6 +10,9 @@ import { DISCOVER } from "../config.js";
 import { getJson } from "../util/http.js";
 import { atsFromUrl, canonicalUrl, jobId, toIsoDate, type Job, type Sponsorship } from "../jobs/normalize.js";
 
+/** The source tag of each Simplify list, by the kind of role it holds. */
+export const SIMPLIFY_LISTS = { internship: "simplify-internships", new_grad: "simplify-newgrad" } as const;
+
 const Listing = z.object({
   category: z.string().nullable().optional(),
   company_name: z.string(),
@@ -70,5 +73,5 @@ export async function fetchSimplify(): Promise<Job[]> {
     getJson(DISCOVER.sources.simplifyInternships, { cacheMs: 30 * 60_000 }),
     getJson(DISCOVER.sources.simplifyNewGrad, { cacheMs: 30 * 60_000 }),
   ]);
-  return [...parseSimplify(interns, "simplify-internships"), ...parseSimplify(grads, "simplify-newgrad")];
+  return [...parseSimplify(interns, SIMPLIFY_LISTS.internship), ...parseSimplify(grads, SIMPLIFY_LISTS.new_grad)];
 }

@@ -19,6 +19,10 @@ const YesNoDecline = z.enum(["yes", "no", "decline"]);
 export const AgreementKind = z.enum(["privacy", "workplace", "terms", "binding"]);
 export type AgreementKind = z.infer<typeof AgreementKind>;
 
+/** A kind of role a candidate may look for. */
+export const RoleLevel = z.enum(["internship", "new_grad"]);
+export type RoleLevel = z.infer<typeof RoleLevel>;
+
 export const ProfileSchema = z.object({
   name: z.object({
     first: z.string().min(1),
@@ -153,6 +157,12 @@ export const ProfileSchema = z.object({
     signForMe: z.boolean().optional(),
     /** Mandatory search conditions; ambiguous matches stay out of the application queue. */
     searchRequirements: z.string().optional(),
+    /**
+     * The kinds of role the candidate is looking for. Left out, both. A job of a kind left out is
+     * skipped: before rating when its title or the list it came from says so, and by the rating
+     * when JEV reads it as that kind.
+     */
+    levels: z.array(RoleLevel).min(1).optional(),
     internshipYear: z.number().int().optional(),
     earliestStart: z.string(),
     availability: z.string(),
@@ -230,7 +240,7 @@ export function sponsorshipLater(profile: Pick<Profile, "workAuthorization">): s
  * conditions only decide what the tool does, never what a form is told.
  */
 export function candidatePreferences(profile: Pick<Profile, "preferences">) {
-  const { approvedAgreements: _approved, acceptedAgreements: _kinds, reviewAgreements: _review, searchRequirements: _search, internshipYear: _year, ...rest } = profile.preferences;
+  const { approvedAgreements: _approved, acceptedAgreements: _kinds, reviewAgreements: _review, searchRequirements: _search, levels: _levels, internshipYear: _year, ...rest } = profile.preferences;
   return rest;
 }
 

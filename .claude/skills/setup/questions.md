@@ -46,7 +46,7 @@ their status, they should check before applying.
 
 | Ask | Goes in |
 |---|---|
-| Internships, new-grad roles, or both, and for which terms | `summary`, and a standing answer |
+| Internships, new-grad roles, or both, and for which terms | `preferences.levels` (`["internship"]`, `["new_grad"]` or both), `summary`, and a standing answer |
 | The earliest date you can start | `preferences.earliestStart` |
 | How long you can work: term lengths, or "permanent" | `preferences.availability` |
 | The places you want to work, best first | `preferences.preferredLocations` |

@@ -31,6 +31,10 @@ If `data/profile.json` does not exist, this is a first run: use the
      their own words ("Only summer internships in the United States").
      A job that clearly contradicts them is skipped. Missing detail in a
      posting does not count against it.
+   - `levels`: the kinds of role the person wants, `["internship"]`,
+     `["new_grad"]` or both. Left out, both. A job of a kind left out is
+     skipped: before rating when its title says so or it came only from a
+     new-grad list, and by the rating when JEV is sure of its level.
    - `internshipYear`: the year of the internship they want, when it is not
      the year they graduate. The term questions use it; graduation stays
      the real date.
