@@ -36,7 +36,9 @@ export interface MailClient {
   get(id: string): Promise<Mail>;
 }
 
-const domainOf = (address: string) => address.split("@")[1]?.toLowerCase() ?? "";
+type Usable = { link: string | null; code: Secret | null };
+
+const domainOf =(address: string) => address.split("@")[1]?.toLowerCase() ?? "";
 const under = (domain: string, parents: string[]) => parents.some((p) => domain === p || domain.endsWith(`.${p}`));
 
 /**
@@ -92,7 +94,7 @@ function linksIn(mail: Mail): string[] {
  * counts only when it is HTTPS, names no user, is on an origin the account allows and has a
  * verification path. Two different such links are one too many.
  */
-export function usable(mail: Mail, req: VerificationRequest): { link: string | null; code: Secret | null } | string {
+export function usable(mail: Mail, req: VerificationRequest): Usable | string {
   const good = new Set<string>();
   let elsewhere = false;
   for (const raw of linksIn(mail)) {
@@ -113,6 +115,12 @@ export function usable(mail: Mail, req: VerificationRequest): { link: string | n
   if (code) return { link: null, code: new Secret(code) };
   return elsewhere ? "the email's link does not lead to the employer's own site" : "the email holds no verification link";
 }
+
+/**
+ * The email's link or code when it is the one the request asked for, or why it is set aside. A board
+ * email that fits but carries nothing usable (a "welcome" note) is set aside too, so the wait goes on.
+ */
+const candidate = (mail: Mail, req: VerificationRequest, now: Date): Usable | string => whyNot(mail, req, now) ?? usable(mail, req);
 
 /** The mailbox search for a request: the board's senders, the last day. Who it was sent to is checked on the message itself. */
 export const queryFor = (req: VerificationRequest) => `from:(${req.shape.senders.join(" OR ")}) newer_than:1d`;
@@ -161,20 +169,16 @@ export function mailVerifier(client: MailClient, opts: { file?: string; pollMs?:
       for (const wait of [0, ...waits]) {
         if (wait) await sleep(wait);
         const used = loadUsed(file).consumed;
-        const fits: Mail[] = [];
+        const fits: ({ messageId: string } & Usable)[] = [];
         for (const id of await client.search(queryFor(req), GMAIL.maxResults)) {
           if (used[id]) continue;
-          const mail = await client.get(id);
-          const why = whyNot(mail, req, now());
-          if (why) last = why;
-          else fits.push(mail);
+          const got = candidate(await client.get(id), req, now());
+          if (typeof got === "string") last = got;
+          else fits.push({ messageId: id, ...got });
         }
         if (fits.length > 1) return { ok: false, why: "more than one verification email arrived and the tool will not guess between them" };
-        const [mail] = fits;
-        if (mail) {
-          const got = usable(mail, req);
-          return typeof got === "string" ? { ok: false, why: got } : { ok: true, messageId: mail.id, ...got };
-        }
+        const [fit] = fits;
+        if (fit) return { ok: true, ...fit };
       }
       const seconds = Math.round(waits.reduce((a, b) => a + b, 0) / 1000);
       return { ok: false, why: last ? `no usable verification email arrived in ${seconds} seconds (one was set aside: ${last})` : `no verification email arrived in ${seconds} seconds` };

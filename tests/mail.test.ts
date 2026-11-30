@@ -139,6 +139,17 @@ describe("waiting for the email", () => {
     expect(await mailVerifier(client([[]]), opts()).find(req())).toMatchObject({ ok: false, why: expect.stringMatching(/no verification email arrived/) });
   });
 
+  it("keeps waiting past a board email that carries no link", async () => {
+    // Workday may send "your account was created" before the activation email. Both fit the subject.
+    const welcome = mail({ id: "w1", subject: "Your candidate account was created", text: "Welcome.", html: "" });
+    const later = await mailVerifier(client([[welcome], [welcome, mail()]]), opts()).find(req());
+    expect(later).toMatchObject({ ok: true, messageId: "m1", link: LINK });
+    const together = await mailVerifier(client([[welcome, mail()]]), opts()).find(req());
+    expect(together).toMatchObject({ ok: true, messageId: "m1" });
+    const only = await mailVerifier(client([[welcome]]), opts()).find(req());
+    expect(!only.ok && only.why).toMatch(/no verification link/);
+  });
+
   it("will not guess between two", async () => {
     const found = await mailVerifier(client([[mail(), mail({ id: "m2" })]]), opts()).find(req());
     expect(!found.ok && found.why).toMatch(/more than one/);
