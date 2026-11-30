@@ -96,6 +96,7 @@ describe("a Gem board", () => {
     expect(atsFromUrl(URL_)).toBe("gem");
     expect(atsFromUrl("https://www.gem.com/careers")).toBe("other");
     expect(gemSlug(URL_)).toBe("nominal");
+    expect(gemSlug("https://jobs.gem.com/gem/embed")).toBeNull();
     expect(gemJobId(URL_)).toBe("am9icG9zdDqriogNmq5bb41RdlSlBulk");
     expect(gemJobId("https://jobs.gem.com/nominal")).toBeNull();
   });

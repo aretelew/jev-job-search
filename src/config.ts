@@ -37,6 +37,8 @@ export const PATHS = {
   ratings: path.join(ROOT, "data", "cache", "ratings.json"),
   /** Where each list-site short link was found to lead, so it is looked up once. */
   shortLinks: path.join(ROOT, "data", "cache", "shortlinks.json"),
+  /** The job board each Y Combinator company was found to use, or that none was found, and when. */
+  ycBoards: path.join(ROOT, "data", "cache", "yc-boards.json"),
   /** JEV's field mappings of forms, kept so an unchanged form is not mapped again. */
   plans: path.join(ROOT, "data", "cache", "plans.json"),
   /** Jobs the tool could not finish and left for the person, with the reason and the link. */
@@ -214,6 +216,39 @@ export const DISCOVER = {
   },
   /** Pages of 40 jobs read from JobsWithPay in one search. */
   jobsWithPayPages: 15,
+  /**
+   * Y Combinator companies that are hiring, from ycombinator.com's public pages. A listing names the
+   * companies; each company's page gives its website, and the site's own links name its job board.
+   * Jobs that live only on Work at a Startup need a YC sign-in and are not read.
+   */
+  yc: {
+    site: "https://www.ycombinator.com",
+    /** The listings read. Each shows up to 50 companies hiring engineers, one posting each. */
+    listings: [
+      "/jobs/role/software-engineer",
+      "/jobs/role/software-engineer/san-francisco",
+      "/jobs/role/software-engineer/new-york",
+      "/jobs/role/software-engineer/los-angeles",
+      "/jobs/role/software-engineer/seattle",
+      "/jobs/role/software-engineer/boston",
+      "/jobs/role/software-engineer/austin",
+      "/jobs/role/software-engineer/chicago",
+      "/jobs/role/software-engineer/remote",
+      "/jobs/role/software-engineer/canada",
+      "/jobs/role/software-engineer/toronto",
+    ],
+    /** An Ashby board's own page, which names the website of the company it belongs to. */
+    ashbyBoardPage: "https://jobs.ashbyhq.com/",
+    /** Companies looked up at once, and the pause between two requests to one site. */
+    concurrency: 4,
+    gapMs: 300,
+    /** How long a company's board, or that it has none the tool can read, is trusted before it is looked up again. */
+    boardTtlMs: 7 * 24 * 60 * 60_000,
+    /** A site that links more boards than this is a list of other companies, not one company's careers page. */
+    maxBoardsPerSite: 2,
+    /** The most companies kept in the board cache. */
+    maxCached: 5_000,
+  },
 } as const;
 
 /**

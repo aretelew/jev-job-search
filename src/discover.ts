@@ -24,7 +24,8 @@ import { loadRows, saveRows, upsertEntry } from "./log/csv.js";
 import { usStatus, type Profile } from "./profile/schema.js";
 import type { Answer } from "./jev/types.js";
 import { KeyedCache } from "./util/cache.js";
-import { boardsFromJobs, readBoard } from "./sources/companies.js";
+import { boardsFromJobs, readBoard, SEED_BOARDS, type Board } from "./sources/companies.js";
+import { fetchYcBoards } from "./sources/yc.js";
 import { fetchReadmeSources } from "./sources/githubReadme.js";
 import { resolveShortLinks } from "./sources/shortLinks.js";
 import { fetchSimplify } from "./sources/simplify.js";
@@ -68,7 +69,8 @@ export async function collectJobs(opts: DiscoverOptions = {}): Promise<Job[]> {
   const log = opts.log ?? (() => {});
   let jobs: Job[] = [];
 
-  const [simplify, readmes, jobsWithPay] = await Promise.all([
+  // YC companies that are hiring add boards to poll, found from their own sites. It needs nothing the lists give, so it runs alongside them.
+  const [simplify, readmes, jobsWithPay, yc] = await Promise.all([
     fetchSimplify().catch((e) => {
       log(`[sources] simplify failed: ${String(e)}`);
       return [] as Job[];
@@ -77,6 +79,10 @@ export async function collectJobs(opts: DiscoverOptions = {}): Promise<Job[]> {
     fetchJobsWithPay().catch((e) => {
       log(`[sources] jobswithpay failed: ${String(e)}`);
       return [] as Job[];
+    }),
+    opts.boards === false ? [] : fetchYcBoards({ log }).catch((e) => {
+      log(`[sources] yc failed: ${String(e)}`);
+      return [] as Board[];
     }),
   ]);
   log(`[sources] simplify ${simplify.length}, github lists ${readmes.length}, jobswithpay ${jobsWithPay.length}`);
@@ -100,7 +106,7 @@ export async function collectJobs(opts: DiscoverOptions = {}): Promise<Job[]> {
   jobs = short.jobs;
 
   if (opts.boards !== false) {
-    const boards = boardsFromJobs(jobs);
+    const boards = boardsFromJobs(jobs, [...SEED_BOARDS, ...yc]);
     log(`[sources] polling ${boards.length} company boards`);
     const results = await mapLimit(boards, DISCOVER.fetchConcurrency, readBoard);
     let fromBoards = 0;

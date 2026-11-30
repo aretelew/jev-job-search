@@ -105,9 +105,15 @@ export function boardsFromJobs(jobs: Job[], seeds: Board[] = SEED_BOARDS): Board
   };
   seeds.forEach(add);
   for (const j of jobs) {
-    if (!readable(j.ats)) continue;
-    const slug = readerFor(j.ats).slug(j.url);
-    if (slug) add({ ats: j.ats, slug, company: j.company });
+    const b = boardOf(j.ats, j.url, j.company);
+    if (b) add(b);
   }
   return [...map.values()];
+}
+
+/** The board a link on the given job board belongs to, or null for a board the tool does not read. */
+export function boardOf(ats: string, url: string, company: string): Board | null {
+  if (!readable(ats)) return null;
+  const slug = readerFor(ats).slug(url);
+  return slug ? { ats, slug, company } : null;
 }

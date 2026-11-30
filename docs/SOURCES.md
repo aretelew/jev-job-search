@@ -14,6 +14,7 @@ posting found by three lists is rated once.
 | vanshb03/Summer2027-Internships | README table, `<a href>` links, `MMM DD` dates, 🛂 and 🇺🇸 flags | About 200 rows | US and Canada. |
 | michelleokolie/canada-tech-internships-summer-2027 | README table, `<a href>` links | Small | Canada only. |
 | JobsWithPay | Public search API `jobswithpay.com/api/v1/jobs/search` (no key), intern and entry-level tech jobs, 40 a page, up to 15 pages | Each job is read from the company's own board and checked every day | Keeps `apply_url`, the posting on the company board, so a job dedupes with the lists and the board polling. `visa_sponsor` feeds the sponsorship pre-filter. |
+| Y Combinator companies | `src/sources/yc.ts`. The engineering listings on `ycombinator.com/jobs/role/software-engineer` (and its city pages, in `DISCOVER.yc.listings`) name the companies hiring; each company's page on ycombinator.com gives its website. The board is the one the site or its careers page links, or an Ashby board under the company's name whose own page names the same website | Listings read on every search; each company's board, or that it has none, is kept a week in `data/cache/yc-boards.json` | Adds boards to poll, not jobs: their postings come in through the board readers below, early-career titles only. On the first run, about 70 of 150 listed companies had a board the tool reads. A company whose jobs are only on Work at a Startup is left out: it needs a YC sign-in. The directory's search index is not used: its key is meant for the page. |
 | Greenhouse boards | `boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true` | Live | Polled for every company the lists mention plus the seed list in `src/sources/companies.ts`. Full description included. |
 | Lever boards | `api.lever.co/v0/postings/{slug}?mode=json` | Live | Same. |
 | Ashby boards | `api.ashbyhq.com/posting-api/job-board/{slug}` | Live | Same. Includes `descriptionPlain`. |
@@ -45,6 +46,7 @@ postings found were on Workday, across 290 employers.
 
 | Source | Why not yet | How it would be added |
 |---|---|---|
+| Work at a Startup (workatastartup.com) | Every posting and every application there needs a YC account. The YC companies that also keep their own board are read through that board | Not planned |
 | LinkedIn Jobs, Indeed, Glassdoor | They need a sign-in or block automated reading. The tool does not sign in anywhere | Not planned |
 | iCIMS, Taleo, Oracle, SuccessFactors, Amazon Jobs | Every one needs an account | An adapter in `src/accounts/`, like the one for Workday. Until then these jobs are skipped |
 | German-language boards | English only for version one | A `lang` field on `Job` and a German `voice.md` |

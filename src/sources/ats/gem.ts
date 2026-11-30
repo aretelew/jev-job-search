@@ -18,9 +18,12 @@ const GemPost = z.object({
 });
 const GemBoard = z.array(z.unknown());
 
+/** The script every embedded Gem board loads. It names no company's board. */
+const EMBED_SCRIPT = /^https:\/\/jobs\.gem\.com\/gem\/embed\b/i;
+
 export function gemSlug(url: string): string | null {
   const m = /^https:\/\/jobs\.gem\.com\/([^/?#]+)/i.exec(url);
-  return m ? decodeURIComponent(m[1] as string) : null;
+  return m && !EMBED_SCRIPT.test(url) ? decodeURIComponent(m[1] as string) : null;
 }
 
 export function gemJobId(url: string): string | null {
