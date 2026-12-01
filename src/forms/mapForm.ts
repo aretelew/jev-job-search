@@ -98,14 +98,24 @@ export function buildFormState(profile: Profile, job: Job, dump: FieldsDump, fie
 }
 
 /** Raised whenever the gates below change, so a plan cached under the old rules is not reused. */
-const PLAN_VERSION = 33;
+const PLAN_VERSION = 34;
 
 /** A box that asks for somebody else's contact details: a reference, a supervisor, an emergency contact. Never the applicant's. */
 const OTHER_PERSON = /\b(reference|referee|referr(?:al|er)|referred by|supervisor|manager|emergency|next of kin|recruiter|contact person|guardian|parent|spouse|alternate|secondary)\b/i;
-const AUTH_Q = /authori[sz]ed to work|legally (?:authori[sz]ed|eligible|entitled|permitted|able) to work|eligible to work|right to work|work authori[sz]ation|legally work/i;
+/** A question about the right to work in so many words. */
+const RIGHT_TO_WORK_Q = /authori[sz]ed to work|legally (?:authori[sz]ed|eligible|entitled|permitted|able) to work|eligible to work|right to work|legally work/i;
+/** A question about the right to work, or one that says "work authorization", which a visa-status question also says. */
+const AUTH_Q = new RegExp(`${RIGHT_TO_WORK_Q.source}|work authori[sz]ation`, "i");
 // "Do you require work authorization?" and "Will you require authorization to work?" ask whether the employer has to arrange one: that is sponsorship, in other words.
 const NEEDS_PERMIT_Q = /\b(?:require|need)s?\b[^.?]{0,25}\b(?:(?:work|employment) (?:authori[sz]ation|visa|permit)|authori[sz]ation to work)/i;
 const SPONSOR_Q = new RegExp(`sponsor|${NEEDS_PERMIT_Q.source}`, "i");
+/**
+ * A question about holding one visa status: "are you in F-1 status", "work authorization under CPT or OPT".
+ * Its true answer is whether the candidate holds that status, not whether they may work in the country,
+ * so a citizen's "No" is right. It is a question about the right to work only when it also asks that in
+ * other words ("authorized to work in", "eligible to work") or asks about sponsorship.
+ */
+const VISA_STATUS_Q = /\b(?:F-?1|J-?1|M-?1|H-?1B1?|H-?4|L-?1|L-?2|O-?1|TN|E-?3)\b[^.?]{0,40}\bstatus\b|\bauthori[sz]ation under (?:CPT|OPT|STEM OPT|an? (?:F-?1|J-?1) visa)\b/i;
 /** A tick that accepts something: terms, an agreement, a notice. */
 /** Words that accept or agree to something. "Acceptance" is not one: "after offer acceptance" is a date, not an agreement. */
 const AGREEMENT_Q = /\b(agree|agreement|acknowledg|consent|terms|privacy|arbitration|attest|certify|accept(?!ance))/i;
@@ -137,6 +147,7 @@ export function categoryOf(f: Pick<DumpedField, "label" | "section" | "hint" | "
   if ((f.kind === "email" || f.kind === "tel") && OTHER_PERSON.test(`${words} ${f.hint ?? ""}`)) return "contact_other";
   if (f.kind === "checkbox") return AGREEMENT_Q.test(words) ? "agreement" : "general";
   const sponsor = SPONSOR_Q.test(words);
+  if (!sponsor && VISA_STATUS_Q.test(words) && !RIGHT_TO_WORK_Q.test(words)) return "general";
   const auth = AUTH_Q.test(words);
   // "Authorized to work without sponsorship" is a question about authorization; "will you require sponsorship" is about sponsorship.
   if (auth && !NEEDS_PERMIT_Q.test(words) && (!sponsor || /without (?:the need for |requiring |needing )?(?:visa )?sponsor/i.test(words))) return "authorization";

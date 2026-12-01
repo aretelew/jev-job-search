@@ -378,6 +378,22 @@ describe("a question about needing a work authorization", () => {
   });
 });
 
+describe("a question about holding one visa status", () => {
+  const q = (label: string) => categoryOf({ label, section: "", hint: "", kind: "select" });
+  it("is not a question about the right to work, so a citizen's No is not held", () => {
+    const label = "Are you currently in student (F-1) or Trainee (J1) status and/or have work authorization under CPT, OPT or STEM OPT?";
+    expect(q(label)).toBe("general");
+    expect(q("Are you currently in H-1B status?")).toBe("general");
+    expect(gateAnswer(field({ kind: "select", label }), "No", profile, job(["Chicago, IL"]))).toBeNull();
+  });
+  it("stays a right-to-work or sponsorship question when it also asks that", () => {
+    expect(q("Are you legally authorized to work in the United States, for example in F-1 status under OPT?")).toBe("authorization");
+    expect(q("Will you require sponsorship to change from F-1 status?")).toBe("sponsorship");
+    expect(q("Do you have work authorization in the United States?")).toBe("authorization");
+    expect(q("Do you have work authorization for this role in Nashville, TN?")).toBe("authorization");
+  });
+});
+
 describe("a field of study a list knows by another name", () => {
   const first = profile.education[0];
   if (!first) throw new Error("the example profile has no education");
