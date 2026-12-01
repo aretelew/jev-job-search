@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasOpenTab, loadSession, closeJobTab, mutateSession, pageFor, tabState } from "../src/browser/session.js";
+import { hasOpenTab, loadSession, closeJobTab, mutateSession, openTabIds, pageFor, tabState, type TabState } from "../src/browser/session.js";
 import { codePromptShowing, submitJob, watchForConfirmation } from "../src/browser/submit.js";
 import { loadPlan } from "../src/browser/report.js";
 import type { Page } from "../src/browser/cdp.js";
@@ -11,7 +11,7 @@ import { assist } from "../src/run/assist.js";
 import { JevClient } from "../src/jev/client.js";
 import { entryFor, loadQueue, saveQueue, type QueueEntry } from "../src/jobs/queue.js";
 import { jobId } from "../src/jobs/normalize.js";
-import { pickJobs, resume, submitAndRecord, sweep, takeJobs, watchEmailChallenges, watchIfInteractive } from "../src/run/pipeline.js";
+import { pickJobs, resume, submitAndRecord, sweep, takeJobs, watchEmailChallenges } from "../src/run/pipeline.js";
 
 vi.mock("../src/config.js", async (importOriginal) => {
   const config = await importOriginal<typeof import("../src/config.js")>();
@@ -36,6 +36,7 @@ vi.mock("../src/browser/session.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/browser/session.js")>(),
   hasOpenTab: vi.fn(),
   tabState: vi.fn(),
+  openTabIds: vi.fn(),
   mutateSession: vi.fn(),
   loadSession: vi.fn(),
   closeJobTab: vi.fn(),
@@ -69,12 +70,17 @@ const entry = (n: number, over: Partial<QueueEntry> = {}): QueueEntry => ({
 });
 const seed = (...entries: QueueEntry[]) => saveQueue({ version: 1, generatedAt: "", entries });
 const jev = new JevClient({ apiKey: "test-key" });
+/** The window's tabs as one job sees them and as a sweep reads them all at once, the same in both. */
+const tabs = (state: TabState) => {
+  vi.mocked(tabState).mockResolvedValue(state);
+  vi.mocked(openTabIds).mockResolvedValue(state === "unknown" ? null : new Set(state === "open" ? ["tab"] : []));
+};
 
 describe("an emailed human check after Submit", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(hasOpenTab).mockResolvedValue(true);
-    vi.mocked(tabState).mockResolvedValue("open");
+    tabs("open");
     vi.mocked(codePromptShowing).mockResolvedValue(false);
     vi.mocked(closeJobTab).mockResolvedValue(undefined);
     vi.mocked(loadSession).mockReturnValue({ [code]: { targetId: "tab", url: url(1), since: new Date(0).toISOString() } });
@@ -129,10 +135,10 @@ describe("an emailed human check after Submit", () => {
     expect(loadQueue().entries[0]?.status).toBe("awaiting_user_action");
     expect(closeJobTab).not.toHaveBeenCalled();
     expect(pickJobs(loadQueue().entries, [code], { count: 1, dry: false }).picked).toEqual([]);
-    vi.mocked(tabState).mockResolvedValue("unknown");
+    tabs("unknown");
     await sweep();
     expect(loadQueue().entries[0]?.status).toBe("awaiting_user_action");
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     await sweep();
     expect(loadQueue().entries[0]?.status).toBe("submission_unknown");
   });
@@ -165,13 +171,28 @@ describe("an emailed human check after Submit", () => {
     }
   });
 
+  it("asks the window for its tabs once in a sweep, however many forms wait", async () => {
+    seed(entry(1), entry(2), entry(3));
+    await sweep();
+    expect(openTabIds).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a tab that is gone from one the window could not list", async () => {
+    const session = await vi.importActual<typeof import("../src/browser/session.js")>("../src/browser/session.js");
+    const kept = { [code]: { targetId: "tab", url: url(1) } };
+    expect(session.tabStateIn(code, new Set(["tab"]), kept)).toBe("open");
+    expect(session.tabStateIn(code, new Set(), kept)).toBe("gone");
+    expect(session.tabStateIn(code, null, kept)).toBe("unknown");
+    expect(session.tabStateIn(code, null, {})).toBe("gone");
+  });
+
   it("does not give a live tab up when the window is only slow to list its tabs", async () => {
     seed(entry(1));
-    vi.mocked(tabState).mockResolvedValue("unknown");
+    tabs("unknown");
     expect(await resume(jev, code)).toBe("still_waiting");
     expect(loadQueue().entries[0]?.status).toBe("awaiting_user_action");
     expect(closeJobTab).not.toHaveBeenCalled();
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     expect(await resume(jev, code)).toBe("unconfirmed");
     expect(loadQueue().entries[0]?.status).toBe("submission_unknown");
   });
@@ -182,7 +203,7 @@ describe("a robot check after Submit", () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(tabState).mockResolvedValue("open");
+    tabs("open");
     vi.mocked(hasOpenTab).mockResolvedValue(true);
     vi.mocked(codePromptShowing).mockResolvedValue(false);
     vi.mocked(loadSession).mockReturnValue({ [code]: { targetId: "tab", url: url(1), since: new Date(0).toISOString() } });
@@ -199,7 +220,7 @@ describe("a robot check after Submit", () => {
 
   it("is unconfirmed once its tab is gone, and so is one an older run expired", async () => {
     seed(robotAfterSubmit());
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     expect(await resume(jev, code)).toBe("unconfirmed");
     expect(loadQueue().entries[0]?.status).toBe("submission_unknown");
     seed(entry(1, { status: "needs_review", waitingFor: null, statusReason: "the site asks you to confirm you are not a robot. The filled form is open in the tool's window. It was left open too long and is closed now: apply by hand" }));
@@ -220,13 +241,13 @@ describe("a robot check after Submit", () => {
     const { picked } = pickJobs(loadQueue().entries, [code], { count: 1, dry: false });
     expect(picked).toHaveLength(1);
     seed({ ...robotAfterSubmit(), clickedAt: null, statusReason: "the sign-in page asks you to confirm you are not a robot. The page is open in the tool's window" });
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     expect(await resume(jev, code)).toBe("gone");
   });
 
   it("at a sign-in is not one: a closed tab sends that job to the by-hand list as before", async () => {
     seed(entry(1, { waitingFor: "robot_check", statusReason: "the sign-in page asks you to confirm you are not a robot. The page is open in the tool's window" }));
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     expect(await resume(jev, code)).toBe("gone");
     expect(loadQueue().entries[0]?.status).toBe("needs_review");
   });
@@ -235,7 +256,7 @@ describe("a robot check after Submit", () => {
 describe("a Submit the person clicked in the tool's window", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(tabState).mockResolvedValue("open");
+    tabs("open");
     vi.mocked(hasOpenTab).mockResolvedValue(true);
     vi.mocked(loadSession).mockReturnValue({ [code]: { targetId: "tab", url: url(1), since: new Date().toISOString() } });
   });
@@ -280,7 +301,7 @@ describe("a Submit the person clicked in the tool's window", () => {
 describe("when Submit was clicked, and how an unconfirmed click is settled", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(tabState).mockResolvedValue("open");
+    tabs("open");
     vi.mocked(hasOpenTab).mockResolvedValue(true);
     vi.mocked(codePromptShowing).mockResolvedValue(false);
     vi.mocked(loadSession).mockReturnValue({ [code]: { targetId: "tab", url: url(1), since: new Date().toISOString() } });
@@ -309,7 +330,7 @@ describe("when Submit was clicked, and how an unconfirmed click is settled", () 
   it("keeps the click time when the tab is lost, and says how to settle it from the employer's email", async () => {
     const clicked = "2026-11-30T15:00:00.000Z";
     seed(entry(1, { clickedAt: clicked }));
-    vi.mocked(tabState).mockResolvedValue("gone");
+    tabs("gone");
     expect(await resume(jev, code)).toBe("unconfirmed");
     const e = loadQueue().entries[0];
     expect(e?.clickedAt).toBe(clicked);
@@ -347,28 +368,17 @@ describe("when Submit was clicked, and how an unconfirmed click is settled", () 
 describe("the watch after a sending run", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(tabState).mockResolvedValue("open");
+    tabs("open");
     vi.mocked(hasOpenTab).mockResolvedValue(true);
     vi.mocked(loadSession).mockReturnValue({ [code]: { targetId: "tab", url: url(1), since: new Date().toISOString() } });
     vi.mocked(watchForConfirmation).mockResolvedValue("gave_up");
   });
 
-  it("does not wait when nobody is at the terminal, or when the run was asked for --json", async () => {
-    seed(entry(1));
-    expect(await watchIfInteractive(jev, [code], {}, false)).toEqual([]);
-    expect(await watchIfInteractive(jev, [code], { json: true }, true)).toEqual([]);
-    expect(watchForConfirmation).not.toHaveBeenCalled();
-    expect(loadQueue().entries[0]?.status).toBe("awaiting_user_action");
-  });
-
-  it("watches at a terminal, can be stopped, and passes on keeping the tab open", async () => {
+  it("watches without moving focus, and passes on keeping the tab open", async () => {
     seed(entry(1));
     vi.mocked(watchForConfirmation).mockResolvedValue("submitted");
-    expect(await watchIfInteractive(jev, [code], { keepOpen: true }, true)).toEqual([code]);
-    const opts = vi.mocked(watchForConfirmation).mock.calls[0]?.[2];
-    expect(typeof opts?.stop).toBe("function");
-    expect(opts?.stop?.()).toBe(false);
-    expect(opts?.focus).toBe(false);
+    expect(await watchEmailChallenges(jev, [code], { keepOpen: true })).toEqual([code]);
+    expect(vi.mocked(watchForConfirmation).mock.calls[0]?.[2].focus).toBe(false);
     expect(closeJobTab).not.toHaveBeenCalled();
   });
 

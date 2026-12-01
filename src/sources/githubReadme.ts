@@ -5,10 +5,10 @@
  * 🛂 (no sponsorship) or 🇺🇸 (citizenship required), and link the apply
  * button as <a href=...> or [![Apply](badge)](url).
  */
-import { DISCOVER } from "../config.js";
 import { getText } from "../util/http.js";
 import { decodeEntities } from "../util/text.js";
 import { atsFromUrl, canonicalUrl, jobId, parseLooseDate, type Job, type Sponsorship } from "../jobs/normalize.js";
+import { README_LISTS } from "./lists.js";
 
 export function parseReadmeTable(markdown: string, source: string, now = new Date()): Job[] {
   const out: Job[] = [];
@@ -130,13 +130,6 @@ export function termsFromTitle(title: string): string[] {
 function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
-
-/** The README lists read, by source tag. Every one of them lists internships only. */
-export const README_LISTS = {
-  "canadian-2027": DISCOVER.sources.canadianInternships2027,
-  "vansh-2027": DISCOVER.sources.vanshSummer2027,
-  "canada-summer-2027": DISCOVER.sources.canadaSummer2027,
-};
 
 export async function fetchReadmeSources(): Promise<Job[]> {
   const out: Job[] = [];

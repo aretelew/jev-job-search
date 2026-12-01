@@ -51,7 +51,8 @@ import { addJob, looksLikeUrl } from "./jobs/addJob.js";
 import { buildReport } from "./report/data.js";
 import { reportPage } from "./report/page.js";
 import { startReportServer } from "./report/server.js";
-import { endIfAbandoned, noteApplied, pipeline, reconcile, recordApplied, resolvePage, resume, submitAndRecord, sweep, takeJobs, watchIfInteractive } from "./run/pipeline.js";
+import { endIfAbandoned, noteApplied, pipeline, reconcile, recordApplied, resolvePage, resume, submitAndRecord, sweep, takeJobs, watchEmailChallenges } from "./run/pipeline.js";
+import { stopOnEnter } from "./util/terminal.js";
 import { brief, printFill, printTable } from "./run/print.js";
 import { limiter } from "./util/pace.js";
 import { OUTREACH_ACTIONS, outreachCommand, type OutreachOptions } from "./outreach/commands.js";
@@ -130,6 +131,21 @@ async function inRun<T>(command: string, work: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * After a sending run, watches the forms that wait for an emailed code, only when a person is at the
+ * terminal: a scheduled or scripted run, or one asked for --json, ends without waiting. Enter stops
+ * the watch; the forms stay open for `resume`.
+ */
+async function watchAfterRun(jev: JevClient, ids: string[], o: { keepOpen?: boolean; json?: boolean } = {}): Promise<string[]> {
+  const enter = stopOnEnter();
+  try {
+    if (!enter.interactive || o.json) return [];
+    return await watchEmailChallenges(jev, ids, { keepOpen: !!o.keepOpen, stop: enter.stop, hint: "Press Enter here to stop watching. The forms stay open: npx jev resume" });
+  } finally {
+    enter.done();
+  }
+}
+
 /** A posting's link in place of an id is read, rated and queued first, so `apply <link> --submit` is one step. */
 async function idsFromLinks(given: string[]): Promise<string[]> {
   const out: string[] = [];
@@ -188,7 +204,7 @@ program
       const { reports, sent } = await pipeline(entries, { submit: !!o.submit, dry: !!o.dry, fresh: !!o.fresh, quiet: !!o.json, waitAtSignIn: given.length > 0 });
       if (o.json) console.log(JSON.stringify(reports, null, 2));
       if (!o.dry) {
-        if (o.submit && entries.length) sent.push(...await watchIfInteractive(new JevClient(), entries.map((e) => e.job.id), { json: !!o.json }));
+        if (o.submit && entries.length) sent.push(...await watchAfterRun(new JevClient(), entries.map((e) => e.job.id), { json: !!o.json }));
         await noteApplied(sent);
         const done = new Map(loadQueue().entries.map((e) => [e.job.id, e]));
         const count = (...statuses: string[]) => reports.filter((r) => statuses.includes(done.get(r.jobId)?.status ?? "")).length;
@@ -394,7 +410,7 @@ program
       for (const id of ids) {
         if (await submitAndRecord(jev, id, !!o.force, !!o.keepOpen)) sent.push(id);
       }
-      sent.push(...await watchIfInteractive(jev, ids, { keepOpen: !!o.keepOpen }));
+      sent.push(...await watchAfterRun(jev, ids, { keepOpen: !!o.keepOpen }));
     });
     await noteApplied(sent);
   });
@@ -410,31 +426,33 @@ program
     await inRun("resume", async () => {
       const waiting = loadQueue().entries.filter((e) => (e.status === "awaiting_user_action" || e.status === "awaiting_email_verification") && (!ids.length || ids.includes(e.job.id)));
       if (!waiting.length) return console.log("No form is waiting for you.");
-      let skip = false;
-      if (process.stdin.isTTY) process.stdin.on("data", () => (skip = true));
-      liveJobs(waiting);
-      for (const [i, e] of waiting.entries()) {
-        console.log(`\n${i + 1} of ${waiting.length}: ${e.job.company} | ${e.job.title}`);
-        liveStep(e.job.id, "watching", `Watching while you finish it: ${waitingWords(e.waitingFor ?? "unknown")}`);
-        console.log(`  In the tool's Chrome window: ${waitingWords(e.waitingFor ?? "unknown")}.${process.stdin.isTTY ? " Press Enter here to skip this one." : ""}`);
-        skip = false;
-        const outcome = await resume(jev, e.job.id, { stop: () => skip });
-        const said = RESUMED[outcome];
-        console.log(`  ${said}`);
-        // Sent and gone are recorded, and the live panel takes them from the record. The rest are told here.
-        if (outcome === "applied") sent.push(e.job.id);
-        if (outcome === "signed_in" || outcome === "retry") {
-          signedIn.push(e.job.id);
-          liveStep(e.job.id, "waiting", said);
+      const enter = stopOnEnter();
+      try {
+        liveJobs(waiting);
+        for (const [i, e] of waiting.entries()) {
+          console.log(`\n${i + 1} of ${waiting.length}: ${e.job.company} | ${e.job.title}`);
+          liveStep(e.job.id, "watching", `Watching while you finish it: ${waitingWords(e.waitingFor ?? "unknown")}`);
+          console.log(`  In the tool's Chrome window: ${waitingWords(e.waitingFor ?? "unknown")}.${enter.interactive ? " Press Enter here to skip this one." : ""}`);
+          enter.reset();
+          const outcome = await resume(jev, e.job.id, { stop: enter.stop });
+          const said = RESUMED[outcome];
+          console.log(`  ${said}`);
+          // Sent and gone are recorded, and the live panel takes them from the record. The rest are told here.
+          if (outcome === "applied") sent.push(e.job.id);
+          if (outcome === "signed_in" || outcome === "retry") {
+            signedIn.push(e.job.id);
+            liveStep(e.job.id, "waiting", said);
+          }
+          if (outcome === "still_waiting") liveDone(e.job.id, "waiting", said);
         }
-        if (outcome === "still_waiting") liveDone(e.job.id, "waiting", said);
+      } finally {
+        enter.done();
       }
-      if (process.stdin.isTTY) process.stdin.pause();
       if (signedIn.length) {
         documentsFromOptions({});
         const { sent: now } = await pipeline(takeJobs(signedIn, { count: signedIn.length, dry: false }), { submit: !!o.submit, dry: false, fresh: false, quiet: false });
         sent.push(...now);
-        if (o.submit) sent.push(...await watchIfInteractive(jev, signedIn));
+        if (o.submit) sent.push(...await watchAfterRun(jev, signedIn));
       }
     });
     await noteApplied(sent);

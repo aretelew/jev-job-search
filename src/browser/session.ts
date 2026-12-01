@@ -167,15 +167,29 @@ export async function hasOpenTab(jobId: string): Promise<boolean> {
  * after a few tries. "gone" is said only when the list was read and the tab is not in it, or the job
  * has no tab on record, so a slow window never makes a live tab look closed.
  */
-export async function tabState(jobId: string): Promise<"open" | "gone" | "unknown"> {
-  const s = loadSession()[jobId];
-  if (!s) return "gone";
+export async function tabState(jobId: string): Promise<TabState> {
+  if (!loadSession()[jobId]) return "gone";
+  return tabStateIn(jobId, await openTabIds());
+}
+
+export type TabState = "open" | "gone" | "unknown";
+
+/** The ids of the tabs open in the runner's window, or null when the window did not list them after a few tries. */
+export async function openTabIds(): Promise<Set<string> | null> {
   for (let i = 0; i < RUN.tabListTries; i++) {
     if (i) await sleep(RUN.tabListGapMs);
     const targets = await listTargets();
-    if (targets) return targets.some((t) => t.id === s.targetId) ? "open" : "gone";
+    if (targets) return new Set(targets.map((t) => t.id));
   }
-  return "unknown";
+  return null;
+}
+
+/** A job's tab against one reading of the window's tabs, so a pass over many jobs asks the window once. */
+export function tabStateIn(jobId: string, open: Set<string> | null, session: Session = loadSession()): TabState {
+  const s = session[jobId];
+  if (!s) return "gone";
+  if (!open) return "unknown";
+  return open.has(s.targetId) ? "open" : "gone";
 }
 
 export async function closeJobTab(jobId: string): Promise<void> {

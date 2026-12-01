@@ -38,7 +38,7 @@ export interface MailClient {
 
 type Usable = { link: string | null; code: Secret | null };
 
-const domainOf =(address: string) => address.split("@")[1]?.toLowerCase() ?? "";
+const domainOf = (address: string) => address.split("@")[1]?.toLowerCase() ?? "";
 const under = (domain: string, parents: string[]) => parents.some((p) => domain === p || domain.endsWith(`.${p}`));
 
 /**
