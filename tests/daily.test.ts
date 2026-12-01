@@ -114,6 +114,9 @@ describe("the daily run", () => {
     const yesterday = new Date(2026, 9, 4, 12, 0, 0).toISOString();
     const entries = [job({ status: "applied", appliedAt: earlier, ats: "lever" }), job({ status: "applied", appliedAt: yesterday }), job({ status: "submission_unknown", updatedAt: earlier, ats: "ashby" }), job({ ats: "rippling" })];
     expect(countToday(entries, TODAY)).toMatchObject({ sent: 1, unconfirmed: 1 });
+    // A click from yesterday whose tab was found gone today counts on the day of the click.
+    expect(countToday([...entries, { ...job({ status: "submission_unknown", updatedAt: earlier }), clickedAt: yesterday }], TODAY)).toMatchObject({ unconfirmed: 1 });
+    expect(countToday([...entries, { ...job({ status: "submission_unknown", updatedAt: earlier }), clickedAt: earlier }], TODAY)).toMatchObject({ unconfirmed: 2 });
     const w = world(entries);
     // Two of three are taken by this morning's work: one sent, one clicked and not confirmed.
     const s = await dailyRun(policy({ target: 3 }), { dry: false }, w.deps);

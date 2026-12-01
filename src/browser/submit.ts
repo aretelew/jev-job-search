@@ -10,7 +10,7 @@ import path from "node:path";
 import { sleep, type Page } from "./cdp.js";
 import { emptyRequired, loadPlan, loadReport, pickSubmit, showsPlanned } from "./report.js";
 import type { FillPlan } from "../forms/fields.js";
-import { controlStates, dump, inTurn, install, pageFor, shownValues, type Point } from "./session.js";
+import { controlStates, dump, hasOpenTab, inTurn, install, pageFor, shownValues, tabState, type Point } from "./session.js";
 
 export type SubmitResult = {
   state: PageState["state"];
@@ -158,6 +158,39 @@ const withoutBadges = (text: string) => text.replace(/(this site is )?protected 
 /** A board that emails a code to confirm a person is applying. Only the person can enter it. */
 export const SECURITY_CODE = /verification code was sent|enter the \S+ code|security code/i;
 
+/** True when a link is on one of these origins. A link that does not parse is on none. */
+export function onSites(url: string, origins: readonly string[]): boolean {
+  try {
+    return origins.includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the job's tab shows the board's prompt for an emailed code: Submit was clicked there,
+ * by the person or the tool. Only the page's own words are read, never what a box holds.
+ */
+export async function codePromptShowing(jobId: string): Promise<boolean> {
+  if (!(await hasOpenTab(jobId))) return false;
+  // A form that asked for a code of its own when it was filled ("enter the referral code") is not showing a board's prompt.
+  try {
+    const { dump: filled } = loadPlan(jobId);
+    if (SECURITY_CODE.test(filled.fields.map((f) => `${f.label} ${f.hint}`).join("\n"))) return false;
+  } catch {
+    /* a form with no plan on record was never filled by the tool: its page is read as it is */
+  }
+  const page = await pageFor(jobId).catch(() => null);
+  if (!page) return false;
+  try {
+    return SECURITY_CODE.test(withoutBadges(await page.evaluate<string>("window.__awj.pageText()")));
+  } catch {
+    return false;
+  } finally {
+    page.close();
+  }
+}
+
 /**
  * Reads the page a job's tab shows now, without clicking anything. This is how an application is
  * recorded after the person finished it by hand: a human check, an emailed code, a field they fixed.
@@ -187,26 +220,33 @@ export async function checkJob(jev: JevClient, jobId: string): Promise<{ state: 
  * code to type, a human check). Nothing is typed or clicked. The page is judged only when its
  * text changes. Returns "submitted" on a confirmation, "gave_up" when `stop` says so or time runs out.
  */
-export async function watchForConfirmation(jev: JevClient, jobId: string, opts: { timeoutMs: number; stop?: () => boolean }): Promise<"submitted" | "gave_up"> {
+export async function watchForConfirmation(jev: JevClient, jobId: string, opts: { timeoutMs: number; origins: readonly string[]; stop?: () => boolean; focus?: boolean }): Promise<"submitted" | "gave_up"> {
   const page = await pageFor(jobId);
   try {
-    await page.bringToFront();
+    if (opts.focus !== false) await page.bringToFront();
     const deadline = Date.now() + opts.timeoutMs;
     let last = "";
     while (Date.now() < deadline && !opts.stop?.()) {
       await sleep(BROWSER.pollMs * 6);
       let text: string;
+      let url: string;
       try {
         await install(page);
         text = await page.evaluate<string>("window.__awj.pageText()");
+        url = await page.evaluate<string>("location.href");
       } catch {
-        continue; // mid-navigation
+        if ((await tabState(jobId)) === "gone") return "gave_up";
+        continue; // mid-navigation, or the window was slow to answer
       }
-      if (text === last) continue;
-      last = text;
+      // A page on another site (the person's mail, a search) is never judged: its words are not the board's, and are not sent anywhere.
+      if (!onSites(url, opts.origins)) continue;
+      const snapshot = JSON.stringify([url, text]);
+      if (snapshot === last) continue;
       // The form with its code box or robot check still showing is not worth a judgement.
-      if (SECURITY_CODE.test(withoutBadges(text)) || HUMAN_CHECK.test(withoutBadges(text))) continue;
-      const state = await decidePageState(jev, text, await page.evaluate<string>("location.href"), jobId);
+      const words = withoutBadges(text);
+      if (!words.trim() || SECURITY_CODE.test(words) || HUMAN_CHECK.test(words)) continue;
+      const state = await decidePageState(jev, text, url, jobId);
+      last = snapshot;
       if (state.state === "submitted") return "submitted";
     }
     return "gave_up";

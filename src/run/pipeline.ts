@@ -11,8 +11,8 @@ import { signedInNow } from "../accounts/gate.js";
 import { ensureBrowser, sleep } from "../browser/cdp.js";
 import { fillJob, nextPage, resolveJob, shouldAdvance } from "../browser/formRunner.js";
 import { blockedReport, loadReport, saveReport, type FillReport } from "../browser/report.js";
-import { closeJobTab, hasOpenTab, loadSession, mutateSession, pageFor } from "../browser/session.js";
-import { checkJob, submitJob, watchForConfirmation } from "../browser/submit.js";
+import { closeJobTab, hasOpenTab, loadSession, mutateSession, pageFor, tabState } from "../browser/session.js";
+import { checkJob, codePromptShowing, submitJob, watchForConfirmation } from "../browser/submit.js";
 import { assist, notify, waitingWords } from "./assist.js";
 import { logNotes } from "../answers/resolve.js";
 import { JevClient } from "../jev/client.js";
@@ -57,7 +57,8 @@ export function takeJobs(ids: string[], o: { count: number; dry: boolean; resubm
   return mutateQueue((q) => {
     const { picked, refused } = pickJobs(q.entries, ids, o, accountGate());
     for (const r of refused) console.log(`${r.id}  not taken: ${r.why}`);
-    for (const e of picked) updateEntry(q, e.job.id, { status: "in_progress", statusReason: null, waitingFor: null, attempts: e.attempts + 1 });
+    // A new attempt starts with no click: `clickedAt` is set again only when Submit is clicked on this one.
+    for (const e of picked) updateEntry(q, e.job.id, { status: "in_progress", statusReason: null, waitingFor: null, clickedAt: null, attempts: e.attempts + 1 });
     return picked;
   });
 }
@@ -90,6 +91,7 @@ export function pickJobs(entries: QueueEntry[], ids: string[], o: { count: numbe
     if (!e) throw new Error(`No queue entry ${id}`);
     const held = gate(e.job.url);
     if (held) refused.push({ id, why: held });
+    else if (waitsAfterSubmit(e)) refused.push({ id, why: `Submit was clicked and the board's check waits for you in its tab. Return to it with: npx jev resume ${id}` });
     else if (o.dry) picked.push(e);
     else if (e.status === "submission_unknown") refused.push({ id, why: `Submit was clicked on this form before and no confirmation was seen. Settle it first: npx jev reconcile ${id}` });
     else if (e.status === "applied" && !o.resubmit) refused.push({ id, why: `already applied on ${e.appliedAt?.slice(0, 10) ?? "an earlier day"}. To send it again on purpose, add --resubmit` });
@@ -117,10 +119,16 @@ export function interleaveEmployers(picked: QueueEntry[]): QueueEntry[] {
 
 type RowExtra = Partial<Record<"What They Do" | "Why You're a Fit" | "Notes" | "Take-home", string>>;
 
-/** Records an outcome in the queue and in the record files, as one step under the store lock. */
-export function record(id: string, status: QueueEntry["status"], reason: string | null, extra: RowExtra = {}, waitingFor: QueueEntry["waitingFor"] = null): QueueEntry {
+/**
+ * Records an outcome in the queue and in the record files, as one step under the store lock.
+ * `more` adds fields worked out from the entry as it is at that moment, in the same write.
+ */
+export function record(id: string, status: QueueEntry["status"], reason: string | null, extra: RowExtra = {}, waitingFor: QueueEntry["waitingFor"] = null, more?: (before: QueueEntry) => Partial<QueueEntry>): QueueEntry {
   const e = withStore(() => {
-    const e = mutateQueue((q) => updateEntry(q, id, { status, statusReason: reason, waitingFor, ...(status === "applied" ? { appliedAt: new Date().toISOString() } : {}) }));
+    const e = mutateQueue((q) => {
+      const before = q.entries.find((x) => x.job.id === id);
+      return updateEntry(q, id, { status, statusReason: reason, waitingFor, ...(status === "applied" ? { appliedAt: new Date().toISOString() } : {}), ...(before && more ? more(before) : {}) });
+    });
     saveRows(upsertEntry(loadRows(), e, extra));
     return e;
   });
@@ -238,6 +246,20 @@ function waitsAtSignIn(id: string): boolean {
 
 const CODE_REASON = "the board emailed you a code to confirm a person is applying. The filled form is open in the tool's window";
 const ROBOT_REASON = "the site asks you to confirm you are not a robot. The filled form is open in the tool's window";
+const CLICKED_CODE_REASON = "Submit was clicked in the tool's window and the board emailed you a code to confirm a person is applying. The form is open there";
+/** An emailed code is only ever asked for after Submit. */
+const waitsForCode = (e: QueueEntry) => e.status === "awaiting_user_action" && e.waitingFor === "human_code";
+/**
+ * A form waiting on the person after Submit was clicked on this attempt: an emailed code, or a robot
+ * check that came after the click. A robot check at a sign-in or before Submit has no click.
+ */
+const waitsAfterSubmit = (e: QueueEntry) => waitsForCode(e) || (e.status === "awaiting_user_action" && e.waitingFor === "robot_check" && e.clickedAt !== null);
+/**
+ * A check after Submit recorded before `clickedAt` was kept: the reason it was given is all that says
+ * so. `sweep` notes the click on these once, and from then on they are like any other.
+ */
+const clickBeforeClickedAt = (e: QueueEntry) =>
+  e.clickedAt === null && (e.status === "awaiting_user_action" || e.status === "needs_review") && [CODE_REASON, ROBOT_REASON].some((r) => e.statusReason?.startsWith(r));
 
 /** Keeps a job's tab for later, with why: it waits for the person, or for a confirmation. */
 const keepTab = (id: string, state: "awaiting_user_action" | "awaiting_email_verification" | "submission_unknown") =>
@@ -291,6 +313,16 @@ export function submitAndRecord(jev: JevClient, id: string, force: boolean, keep
 function submitAndRecordOnSite(jev: JevClient, id: string, force: boolean, keepOpen: boolean): Promise<boolean> {
   return perSite(siteOf(id), () =>
     oneAtATime(async () => {
+      const entry = loadQueue().entries.find((e) => e.job.id === id);
+      if (entry && waitsAfterSubmit(entry)) {
+        console.log(`${id}  Submit was clicked and the board's check waits for you. Return to the original tab with: npx jev resume ${id}`);
+        return false;
+      }
+      if (entry?.status === "submission_unknown") {
+        console.log(`${id}  not confirmed. Settle the original submission first: npx jev reconcile ${id}`);
+        return false;
+      }
+      if (await handOffClickedCode(id)) return false;
       let clicked = false;
       liveStep(id, "submitting", "Checking the required fields once more and clicking Submit");
       const close = async () => {
@@ -301,7 +333,7 @@ function submitAndRecordOnSite(jev: JevClient, id: string, force: boolean, keepO
           force,
           onClick: () => {
             clicked = true;
-            record(id, "submission_unknown", UNKNOWN_REASON);
+            record(id, "submission_unknown", UNKNOWN_REASON, {}, null, clickedNow);
             keepTab(id, "submission_unknown");
           },
         });
@@ -372,7 +404,7 @@ export async function reconcile(jev: JevClient, id: string): Promise<"applied" |
     await closeJobTab(id);
     return "applied";
   }
-  if (r.state === "application_form" && r.formStillOpen) {
+  if (r.state === "application_form" && r.formStillOpen && !r.needsCode) {
     record(id, "needs_review", "not sent: the form is still open after Submit");
     await closeJobTab(id);
     return "not_sent";
@@ -382,16 +414,23 @@ export async function reconcile(jev: JevClient, id: string): Promise<"applied" |
 
 /**
  * Watches a form that waits on the person while they finish it, and records the application when
- * the confirmation shows. Nothing is typed or clicked. A form whose tab is gone goes to the by-hand list.
+ * the confirmation shows. Nothing is typed or clicked.
  */
-export async function resume(jev: JevClient, id: string, opts: { stop?: () => boolean } = {}): Promise<"applied" | "still_waiting" | "gone" | "signed_in" | "retry"> {
-  if (!(await hasOpenTab(id))) {
+export async function resume(jev: JevClient, id: string, opts: { stop?: () => boolean; focus?: boolean; keepOpen?: boolean } = {}): Promise<"applied" | "still_waiting" | "gone" | "signed_in" | "retry" | "unconfirmed"> {
+  const entry = loadQueue().entries.find((e) => e.job.id === id);
+  const tab = await tabState(id);
+  // A window too slow to list its tabs says nothing about this one: it is watched again next time.
+  if (tab === "unknown") return "still_waiting";
+  if (tab === "gone") {
+    if (entry && waitsAfterSubmit(entry)) {
+      await lostAfterSubmit(id);
+      return "unconfirmed";
+    }
     record(id, "needs_review", "the form that was left open for you is closed. Apply by hand, or run: npx jev apply " + id + " --submit");
     return "gone";
   }
-  if (waitsAtSignIn(id)) {
+  if (entry && waitsAtSignIn(id)) {
     // The job waits at a sign-in. Once the tab shows the application, the job goes back to the queue to be filled.
-    const entry = loadQueue().entries.find((e) => e.job.id === id) as QueueEntry;
     const url = applyUrlFor(asJob(entry));
     const seen = async () => {
       const page = await pageFor(id);
@@ -422,12 +461,103 @@ export async function resume(jev: JevClient, id: string, opts: { stop?: () => bo
     }
     return "still_waiting";
   }
-  if ((await watchForConfirmation(jev, id, { timeoutMs: RUN.resumeWaitMs, ...(opts.stop ? { stop: opts.stop } : {}) })) === "submitted") {
+  if ((await watchForConfirmation(jev, id, { timeoutMs: RUN.resumeWaitMs, origins: sitesOf(id, entry), focus: opts.focus !== false, ...(opts.stop ? { stop: opts.stop } : {}) })) === "submitted") {
     recordApplied(id);
-    await closeJobTab(id);
+    if (!opts.keepOpen) await closeJobTab(id);
     return "applied";
   }
+  if (entry && waitsAfterSubmit(entry) && (await tabState(id)) === "gone") {
+    await lostAfterSubmit(id);
+    return "unconfirmed";
+  }
   return "still_waiting";
+}
+
+/** The origins a job's confirmation may show on: where its tab was kept, the posting, and its application form. */
+function sitesOf(id: string, entry: QueueEntry | undefined): string[] {
+  const links = [loadSession()[id]?.url, entry?.job.url, entry ? applyUrlFor(asJob(entry)) : undefined];
+  const origins = new Set<string>();
+  for (const link of links) {
+    try {
+      if (link) origins.add(new URL(link).origin);
+    } catch {
+      /* a link that does not parse names no site */
+    }
+  }
+  return [...origins];
+}
+
+const clickedNow = () => ({ clickedAt: new Date().toISOString() });
+
+/** What settles a click whose tab is gone: only the employer's own email can say whether it arrived. */
+const settleByMail = (id: string, company: string) => `look for a confirmation email from ${company}, then run: npx jev mark ${id} --status applied, or --status queued to apply again`;
+
+async function lostAfterSubmit(id: string): Promise<void> {
+  const company = loadQueue().entries.find((e) => e.job.id === id)?.job.company ?? "the employer";
+  const reason = `the board's check followed Submit, but its tab is gone and no confirmation was seen. To settle it, ${settleByMail(id, company)}`;
+  record(id, "submission_unknown", reason);
+  await closeJobTab(id);
+}
+
+/**
+ * Notes the click on a check after Submit recorded before `clickedAt` was kept, at its last change,
+ * the nearest time on record. One an older run already expired is unconfirmed from then on.
+ */
+async function noteOldClick(e: QueueEntry): Promise<QueueEntry> {
+  const clicked = mutateQueue((q) => updateEntry(q, e.job.id, { clickedAt: e.updatedAt }));
+  if (e.status !== "needs_review") return clicked;
+  await lostAfterSubmit(e.job.id);
+  return loadQueue().entries.find((x) => x.job.id === e.job.id) ?? clicked;
+}
+
+/**
+ * A form whose tab already shows the board's prompt for an emailed code was sent with Submit, most
+ * likely by the person. It is handed to them like one the tool sent, and Submit is never clicked again.
+ */
+async function handOffClickedCode(id: string): Promise<boolean> {
+  if (!(await codePromptShowing(id))) return false;
+  record(id, "awaiting_user_action", CLICKED_CODE_REASON, {}, "human_code", clickedNow);
+  keepTab(id, "awaiting_user_action");
+  console.log(`${id}  Submit was clicked in its tab and the board asks for the emailed code. Enter it there, then: npx jev resume ${id}`);
+  return true;
+}
+
+/**
+ * After an interactive sending run, watch its emailed challenges together without moving focus between tabs.
+ * `stop` ends the watch early; the forms stay open and waiting.
+ */
+export async function watchEmailChallenges(jev: JevClient, ids: string[], opts: { keepOpen?: boolean; stop?: () => boolean } = {}): Promise<string[]> {
+  const waiting = loadQueue().entries.filter((e) => ids.includes(e.job.id) && waitsForCode(e));
+  if (!waiting.length) return [];
+  console.log(`Watching ${waiting.length} form(s) for up to ${Math.round(RUN.resumeWaitMs / 60_000)} minutes. Enter the emailed code in each form to finish.`);
+  const outcomes = await Promise.all(waiting.map(async (e) => {
+    const id = e.job.id;
+    const outcome = await resume(jev, id, { focus: false, keepOpen: !!opts.keepOpen, ...(opts.stop ? { stop: opts.stop } : {}) }).catch(() => "still_waiting" as const);
+    if (outcome === "applied") console.log(`${e.job.company}: sent and recorded.`);
+    else if (outcome === "unconfirmed") console.log(`${e.job.company}: the tab closed before confirmation. To settle it, ${settleByMail(id, e.job.company)}`);
+    else console.log(`${e.job.company}: still waiting. Return to the form with: npx jev resume ${id}`);
+    return outcome === "applied" ? [id] : [];
+  }));
+  return outcomes.flat();
+}
+
+/**
+ * After a sending run, watches the forms that wait for an emailed code, only when a person is at the
+ * terminal: a scheduled or scripted run, or one asked for --json, says where the forms are and ends.
+ * Enter stops the watch; the forms stay open for `resume`.
+ */
+export async function watchIfInteractive(jev: JevClient, ids: string[], o: { keepOpen?: boolean; json?: boolean } = {}, tty = !!process.stdin.isTTY): Promise<string[]> {
+  if (!tty || o.json) return [];
+  let stop = false;
+  const onKey = () => (stop = true);
+  process.stdin.on("data", onKey);
+  try {
+    if (loadQueue().entries.some((e) => ids.includes(e.job.id) && waitsForCode(e))) console.log("Press Enter here to stop watching. The forms stay open: npx jev resume");
+    return await watchEmailChallenges(jev, ids, { keepOpen: !!o.keepOpen, stop: () => stop });
+  } finally {
+    process.stdin.off("data", onKey);
+    process.stdin.pause();
+  }
 }
 
 /**
@@ -438,10 +568,15 @@ export async function sweep(): Promise<void> {
   const session = loadSession();
   const old = Date.now() - RUN.waitingExpiryHours * 60 * 60_000;
   const q = loadQueue();
-  for (const e of q.entries) {
+  for (const seen of q.entries) {
+    const e = clickBeforeClickedAt(seen) ? await noteOldClick(seen) : seen;
     const tab = session[e.job.id];
     if (RUN_OWNED.includes(e.status)) {
-      if (!tab || !(await hasOpenTab(e.job.id))) record(e.job.id, "queued", null);
+      // A form left filled whose tab now asks for the emailed code was sent by the person: it is theirs to finish, never filled again.
+      if (!tab || (await tabState(e.job.id)) === "gone") record(e.job.id, "queued", null);
+      else if (e.status === "in_progress") await handOffClickedCode(e.job.id);
+    } else if (waitsAfterSubmit(e)) {
+      if (!tab || (await tabState(e.job.id)) === "gone") await lostAfterSubmit(e.job.id);
     } else if ((e.status === "awaiting_user_action" || e.status === "awaiting_email_verification") && (!tab || Date.parse(tab.since ?? "") < old || !(await hasOpenTab(e.job.id)))) {
       record(e.job.id, "needs_review", `${e.statusReason ?? "it waited for you"}. It was left open too long and is closed now: apply by hand`);
       await closeJobTab(e.job.id).catch(() => undefined);

@@ -787,6 +787,9 @@ export const RUN = {
   signInWaitMs: 5 * 60_000,
   /** A form kept open for the person is given up after this long: its session has usually expired by then. */
   waitingExpiryHours: 12,
+  /** How many times the list of the window's tabs is read before a tab's fate is called unknown, and the pause between reads. */
+  tabListTries: 3,
+  tabListGapMs: 500,
   /** How long an abandoned fill is given to stop before its form is tried again. */
   abortGraceMs: 5_000,
   /** How many times a form is opened and filled when values did not land. The second go comes when the other forms are done, with the window to itself. */

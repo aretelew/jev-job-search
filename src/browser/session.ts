@@ -7,7 +7,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { BROWSER, PATHS } from "../config.js";
+import { BROWSER, PATHS, RUN } from "../config.js";
 import { FieldsDump } from "../forms/fields.js";
 import { closeTab, listTargets, Page, sleep } from "./cdp.js";
 import { withStore, writeAtomic } from "../util/store.js";
@@ -159,8 +159,23 @@ export async function pageFor(jobId: string): Promise<Page> {
 
 /** True when the job still has a tab open in the runner's window. */
 export async function hasOpenTab(jobId: string): Promise<boolean> {
+  return (await tabState(jobId)) === "open";
+}
+
+/**
+ * Whether the job's tab is open, gone, or cannot be told: the window's list of tabs did not come back
+ * after a few tries. "gone" is said only when the list was read and the tab is not in it, or the job
+ * has no tab on record, so a slow window never makes a live tab look closed.
+ */
+export async function tabState(jobId: string): Promise<"open" | "gone" | "unknown"> {
   const s = loadSession()[jobId];
-  return !!s && ((await listTargets()) ?? []).some((t) => t.id === s.targetId);
+  if (!s) return "gone";
+  for (let i = 0; i < RUN.tabListTries; i++) {
+    if (i) await sleep(RUN.tabListGapMs);
+    const targets = await listTargets();
+    if (targets) return targets.some((t) => t.id === s.targetId) ? "open" : "gone";
+  }
+  return "unknown";
 }
 
 export async function closeJobTab(jobId: string): Promise<void> {

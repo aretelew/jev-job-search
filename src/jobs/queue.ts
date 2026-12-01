@@ -80,6 +80,12 @@ export const QueueEntry = z.object({
   updatedAt: z.string(),
   appliedAt: z.string().nullable(),
   notes: z.string().nullable(),
+  /**
+   * When Submit was clicked on this form, by the tool or, as the board's prompt in its tab showed, by
+   * the person. It stays through a board's check and an unconfirmed end, so a day's count of what was
+   * sent is the day of the click, not of the record that came later.
+   */
+  clickedAt: z.string().nullable().default(null),
   /** Set with awaiting_user_action: what the person has to do. */
   waitingFor: WaitingFor.nullable().default(null),
   /** Answers the person gave for this one job, to questions its form asked and the profile could not answer. */
@@ -187,6 +193,7 @@ export function entryFor(job: Job, fit: FitResult | null, preFilterReason: strin
     updatedAt: now,
     appliedAt: null,
     notes: null,
+    clickedAt: null,
     waitingFor: null,
     answers: [],
     replies: [],
@@ -204,6 +211,7 @@ export function entryFor(job: Job, fit: FitResult | null, preFilterReason: strin
     discoveredAt: previous.discoveredAt,
     appliedAt: previous.appliedAt,
     notes: previous.notes,
+    clickedAt: previous.clickedAt ?? null,
     answers: previous.answers ?? [],
     replies: previous.replies ?? [],
     response: previous.response ?? null,

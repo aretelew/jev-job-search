@@ -125,7 +125,8 @@ export function countToday(entries: QueueEntry[], today: string) {
   const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const e of entries) {
     if (OPEN.includes(e.status)) add(open, employerOf(e.job));
-    const when = e.status === "applied" ? e.appliedAt : e.status === "submission_unknown" ? e.updatedAt : null;
+    // An unconfirmed form counts on the day Submit was clicked. One recorded before that day was kept counts on its last change.
+    const when = e.status === "applied" ? e.appliedAt : e.status === "submission_unknown" ? (e.clickedAt ?? e.updatedAt) : null;
     if (!when || localDay(new Date(when)) !== today) continue;
     if (e.status === "applied") sent++;
     else unconfirmed++;

@@ -51,7 +51,7 @@ import { addJob, looksLikeUrl } from "./jobs/addJob.js";
 import { buildReport } from "./report/data.js";
 import { reportPage } from "./report/page.js";
 import { startReportServer } from "./report/server.js";
-import { endIfAbandoned, noteApplied, pipeline, reconcile, recordApplied, resolvePage, resume, submitAndRecord, sweep, takeJobs } from "./run/pipeline.js";
+import { endIfAbandoned, noteApplied, pipeline, reconcile, recordApplied, resolvePage, resume, submitAndRecord, sweep, takeJobs, watchIfInteractive } from "./run/pipeline.js";
 import { brief, printFill, printTable } from "./run/print.js";
 import { limiter } from "./util/pace.js";
 import { OUTREACH_ACTIONS, outreachCommand, type OutreachOptions } from "./outreach/commands.js";
@@ -110,6 +110,7 @@ const RESUMED: Record<Awaited<ReturnType<typeof resume>>, string> = {
   signed_in: "Signed in. Its form is filled next.",
   retry: "The sign-in is tried again next, to see what you did.",
   gone: "Its tab was closed. It is on your by-hand list.",
+  unconfirmed: "Its tab closed before confirmation, so it is not sent again. To settle it, run: npx jev reconcile, which names the command for it.",
   still_waiting: "Not done yet. It stays open; run resume again when you are ready.",
 };
 
@@ -187,6 +188,7 @@ program
       const { reports, sent } = await pipeline(entries, { submit: !!o.submit, dry: !!o.dry, fresh: !!o.fresh, quiet: !!o.json, waitAtSignIn: given.length > 0 });
       if (o.json) console.log(JSON.stringify(reports, null, 2));
       if (!o.dry) {
+        if (o.submit && entries.length) sent.push(...await watchIfInteractive(new JevClient(), entries.map((e) => e.job.id), { json: !!o.json }));
         await noteApplied(sent);
         const done = new Map(loadQueue().entries.map((e) => [e.job.id, e]));
         const count = (...statuses: string[]) => reports.filter((r) => statuses.includes(done.get(r.jobId)?.status ?? "")).length;
@@ -388,12 +390,11 @@ program
     const jev = new JevClient();
     const sent: string[] = [];
     await inRun("submit", async () => {
-      const unknown = new Set(loadQueue().entries.filter((e) => e.status === "submission_unknown").map((e) => e.job.id));
       liveJobs(loadQueue().entries.filter((e) => ids.includes(e.job.id)));
       for (const id of ids) {
-        if (unknown.has(id)) console.log(`${id}  not sent: Submit was clicked on this form before and no confirmation was seen. Settle it first: npx jev reconcile ${id}`);
-        else if (await submitAndRecord(jev, id, !!o.force, !!o.keepOpen)) sent.push(id);
+        if (await submitAndRecord(jev, id, !!o.force, !!o.keepOpen)) sent.push(id);
       }
+      sent.push(...await watchIfInteractive(jev, ids, { keepOpen: !!o.keepOpen }));
     });
     await noteApplied(sent);
   });
@@ -433,6 +434,7 @@ program
         documentsFromOptions({});
         const { sent: now } = await pipeline(takeJobs(signedIn, { count: signedIn.length, dry: false }), { submit: !!o.submit, dry: false, fresh: false, quiet: false });
         sent.push(...now);
+        if (o.submit) sent.push(...await watchIfInteractive(jev, signedIn));
       }
     });
     await noteApplied(sent);

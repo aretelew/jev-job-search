@@ -58,18 +58,35 @@ an 8-character code and waits for it. BambooHR and JazzHR show a "confirm
 you are not a robot" check. The tool does not read such a code, does not
 type it, and does not pass a robot check.
 
-What it does: the filled form stays open in its Chrome window, you get a
-notification, your own mail opens at a search for the code email, and the
-run goes on with the next job. When you have typed the code or passed the
-check and clicked Submit:
+The filled form stays open in JEV's Chrome window, you get a
+notification, your mail opens at a search for the code email, and the
+run goes on with the next job. A sending run started at a terminal
+watches emailed code forms for up to five minutes after the batch; press
+Enter to stop watching. A scheduled run, or one asked for `--json`, does
+not wait. Enter the code and
+finish the board's prompt. JEV records the application when it sees
+the confirmation.
+
+To return to a waiting form later or finish a robot check, use:
 
 ```bash
 npx jev resume
 ```
 
-It watches each waiting form, sees the confirmation, and records the
-application. A form left waiting for more than half a day is closed and
-moved to `applications/manual.csv`.
+This brings each waiting form forward and watches for confirmation.
+Only pages on the job's own sites are read, so using the tab for
+something else is never taken for a confirmation. A tab that asks for an
+emailed code or a robot check after Submit stays open after the watch
+ends. If that tab disappears before confirmation, the submission is
+marked unconfirmed and is not sent again. Only the employer's email can
+then say whether it arrived: look for their confirmation, then run
+`npx jev mark <id> --status applied`, or `--status queued` to apply again. Other waiting tabs are closed
+after half a day and moved to `applications/manual.csv`.
+
+If you click Submit yourself on a form the tool left ready and the board
+asks for an emailed code, the tool sees the prompt on its next run,
+leaves that tab for you and never clicks Submit on it again. Enter the
+code, then run `npx jev resume`.
 
 ### A click with no confirmation
 

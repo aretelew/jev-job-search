@@ -6,6 +6,6 @@ export default defineConfig({
     environment: "node",
     clearMocks: true,
     globalSetup: ["tests/helpers/tempRoot.ts"],
-    setupFiles: ["tests/helpers/orphan.ts"],
+    setupFiles: ["tests/helpers/orphan.ts", "tests/helpers/noDesktop.ts"],
   },
 });
