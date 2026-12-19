@@ -206,6 +206,14 @@ describe("answering a form's open question in the dashboard", () => {
     expect((JSON.parse(readFileSync(files.profile, "utf8")) as { answers: unknown[] }).answers).toHaveLength(before + 1);
   });
 
+  it("takes an answer to a question whose label the form cut off at a space", () => {
+    copyFileSync(path.join(__dirname, "..", "data", "profile.example.json"), files.profile);
+    const [id = ""] = seed([job("Acme", "Backend Intern", { status: "needs_review" })]);
+    const cut = "Do you participate in outside activities (including secondary employment), have ";
+    expect(saveAnswers(id, [{ question: cut, answer: "No", remember: false }], { ...files, report: asks(cut) })).toMatchObject({ company: "Acme" });
+    expect(loadQueue(files.queue).entries[0]).toMatchObject({ status: "queued", answers: [{ question: cut.trim(), answer: "No" }] });
+  });
+
   it("changes nothing from a page that is out of date", () => {
     copyFileSync(path.join(__dirname, "..", "data", "profile.example.json"), files.profile);
     const profile = readFileSync(files.profile, "utf8");

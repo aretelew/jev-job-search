@@ -93,7 +93,8 @@ export class Stale extends Error {}
 function openQuestions(id: string, report: typeof loadReport): Set<string> {
   try {
     const r = report(id);
-    return new Set([...r.reviews.map((v) => v.label), ...r.drafts.map((d) => d.label)]);
+    // Trimmed, as the answers are: a label cut off at a space ("...have ") is still the same question.
+    return new Set([...r.reviews.map((v) => v.label), ...r.drafts.map((d) => d.label)].map((l) => l.trim()));
   } catch {
     return new Set();
   }
