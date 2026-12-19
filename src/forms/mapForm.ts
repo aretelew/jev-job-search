@@ -854,14 +854,26 @@ export function planField(f: DumpedField, answer: Answer | undefined, profile: P
 /** A box that asks for a cover letter, as a file or as text. */
 export const COVER_LABEL = /cover\s*letter|covering letter|letter of (motivation|interest|application)|motivation letter/i;
 
-export function fileBoxWants(f: Pick<DumpedField, "label" | "name" | "hint" | "selector">): "resume" | "cover" | "transcript" | "graduate_transcript" | "autofill" | "other" | "unnamed" {
-  const text = `${f.label} ${f.name} ${f.hint} ${f.selector}`;
+// The list of file types a box takes names formats, not documents: SmartRecruiters' "Supported files: DOC, ..., RESUME, PDF"
+// is under every box it draws, the one for additional attachments too.
+const FILE_TYPES = /\b(supported|accepted|allowed|permitted)\s+(files?|formats?|file\s*types?|extensions?)\b[\s\S]*$/i;
+
+export function fileBoxWants(f: Pick<DumpedField, "label" | "name" | "hint" | "selector"> & { section?: string }): FileWant {
+  const own = documentNamed(`${f.label} ${f.name} ${f.hint.replace(FILE_TYPES, "")} ${f.selector}`);
+  // A box that names nothing ("Drop files here") is read by the section it sits in: Workday puts one under
+  // a certification and another under Resume/CV, with the same words on both.
+  return own === "unnamed" && f.section ? documentNamed(f.section) : own;
+}
+
+type FileWant = "resume" | "cover" | "transcript" | "graduate_transcript" | "autofill" | "other" | "unnamed";
+
+function documentNamed(text: string): FileWant {
   // SmartRecruiters asks for a file "to autocomplete your application": a resume read to fill the form, not the application's resume.
   if (/autofill|auto-fill|autocomplete (your|the) application|parse|prefill/i.test(text)) return "autofill";
   if (COVER_LABEL.test(text)) return "cover";
   if (/transcript/i.test(text)) return /\b(graduate|master|phd|doctoral)\b/i.test(text) && !/undergraduate/i.test(text) ? "graduate_transcript" : "transcript";
   if (/resume|résumé|\bcv\b|curriculum/i.test(text)) return "resume";
-  if (/cover|letter|portfolio|photo|picture|certificate|writing sample|work sample|reference|other|additional/i.test(text)) return "other";
+  if (/cover|letter|portfolio|photo|picture|certificat|licen[cs]e|writing sample|work sample|reference|other|additional/i.test(text)) return "other";
   return "unnamed";
 }
 

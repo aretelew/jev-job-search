@@ -301,8 +301,24 @@ describe("which document a file box asks for", () => {
     expect(fileBoxWants(box("Autofill from resume"))).toBe("autofill");
     expect(fileBoxWants(box("Attach", "question_2"))).toBe("unnamed");
   });
+  it("does not read a list of file types as a request for the resume", () => {
+    // SmartRecruiters writes the same list under every box, and RESUME is one of the formats in it.
+    const hint = "Supported files: DOC, DOT, RMR, RSM, RESUME, OXPS, PDF, DOCX (10MB size limit)";
+    expect(fileBoxWants({ label: "Additional attachments (Choose a file or drop it here)", name: "spl-dropzone-file-input-3", hint, selector: "#x" })).toBe("other");
+    expect(fileBoxWants({ label: "Choose a file or drop it here", name: "", hint, selector: "#x" })).toBe("unnamed");
+    expect(fileBoxWants({ label: "Resume (Choose a file or drop it here)", name: "", hint, selector: "#x" })).toBe("resume");
+  });
   it("never takes a transcript box for the resume, even when both words appear", () => {
     expect(fileBoxWants(box("Upload your transcript (not your resume)"))).toBe("transcript");
+  });
+  it("reads the section a box sits in when the box itself names nothing", () => {
+    // Workday puts one "Drop files here or Select files" box under a certification and another under Resume/CV.
+    const drop = (section: string) => ({ label: "Drop files here or Select files", name: "", hint: "", selector: "div > input", section });
+    expect(fileBoxWants(drop("Certifications and Licenses"))).toBe("other");
+    expect(fileBoxWants(drop("Resume/CV"))).toBe("resume");
+    expect(fileBoxWants(drop(""))).toBe("unnamed");
+    // The box's own words come first.
+    expect(fileBoxWants({ ...drop("Resume/CV"), label: "Cover Letter (Attach)" })).toBe("cover");
   });
   it("tells a graduate transcript box from the undergraduate one", () => {
     expect(fileBoxWants(box("If applicable, please provide a recent transcript of your graduate studies (Attach)"))).toBe("graduate_transcript");
