@@ -17,12 +17,17 @@
   const q = (s) => { let el = null; let root = document; for (const part of s.split(" >>> ")) { if (!root) return null; el = root.querySelector(part); root = el && el.shadowRoot; } return el; };
   const deepAll = (sel, from = document) => { const out = []; const walk = (r) => { for (const el of r.querySelectorAll("*")) { if (el.matches(sel)) out.push(el); if (el.shadowRoot) walk(el.shadowRoot); } }; walk(from); return out; };
   const byId = (el, id) => { for (let r = el.getRootNode(); r; r = r instanceof ShadowRoot ? r.host.getRootNode() : null) { const n = r.getElementById(id); if (n) return n; } return null; };
-  // The words of an option. One drawn in a web component shows the words the page slots into it.
-  const words = (el) => {
-    const own = el.innerText || el.textContent || "";
-    if (own.trim() || !(el.getRootNode() instanceof ShadowRoot)) return own;
-    return [...el.querySelectorAll("slot")].flatMap((s) => s.assignedNodes({ flatten: true })).map((n) => n.textContent || "").join(" ");
+  // The words of a node where the page draws them, as dumpFields.js reads them: a slot shows what is slotted into it, and
+  // an element with a shadow root of its own shows that root (a SmartRecruiters radio's "Yes"), its children only where its slots place them.
+  const drawnText = (n) => {
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || /^(STYLE|SCRIPT|TEMPLATE)$/.test(n.tagName)) return "";
+    if (n.tagName === "SLOT") { const got = n.assignedNodes({ flatten: true }); return (got.length ? got : [...n.childNodes]).map(drawnText).join(" "); }
+    if (getComputedStyle(n).display === "none") return "";
+    return [...(n.shadowRoot || n).childNodes].map(drawnText).join(" ");
   };
+  // The words of an option or a choice. One drawn in a web component shows them where the page draws them.
+  const words = (el) => (el.getRootNode() instanceof ShadowRoot || el.shadowRoot ? drawnText(el) : el.innerText || el.textContent || "");
   const labelFor = (el) => (el.id && el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`)) || null;
   const norm = (s) => (s || "").toLowerCase().replace(/\s+/g, " ").trim();
   // The options of one question that a radio or checkbox is one of, found as dumpFields.js found them: by name, or for
@@ -57,7 +62,7 @@
         // A button group: click the button whose text matches.
         const buttons = [...el.querySelectorAll("button, [role=radio], [role=option]")];
         const want = norm(f.value);
-        const btn = buttons.find((b) => norm(b.innerText || b.textContent) === want) || buttons.find((b) => norm(b.innerText || b.textContent).includes(want));
+        const btn = buttons.find((b) => norm(words(b)) === want) || buttons.find((b) => norm(words(b)).includes(want));
         if (!btn) { report.failed.push({ selector: f.selector, why: "button option not found: " + f.value }); continue; }
         // A row drawn around a real radio or checkbox: the box is what the form listens to.
         (btn.querySelector("input[type=radio], input[type=checkbox]") || btn).click();

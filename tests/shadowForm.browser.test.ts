@@ -2,7 +2,7 @@
  * A form drawn inside web components, the way SmartRecruiters draws its own, read and set through a real
  * Chrome. Every box sits in the open shadow root of a component, with its label beside it in the same root.
  * The city box is a search box nested two components deep, whose suggestions are rows drawn in shadow roots
- * of their own, the words slotted in from the page. The Next button takes its word from a slot too. The form
+ * of their own, the words slotted in from the page as elements of its own. The Next button takes its word from a slot too. The form
  * listens outside the components, so it hears only events that cross a shadow boundary. A second page has a
  * plain form and a cookie banner drawn in a shadow root, which is not part of the application. Skipped where
  * Chrome is not installed.
@@ -52,7 +52,11 @@ customElements.define("x-autocomplete", class extends HTMLElement {
         if (typed.length < 3) return;
         for (const p of places.filter((p) => p.toLowerCase().includes(typed))) {
           const item = document.createElement("x-item");
-          item.textContent = p;
+          // The words come in elements of the page's own, as SmartRecruiters slots them, so the point of a row is on one of those.
+          const words = document.createElement("div");
+          words.innerHTML = "<span></span>";
+          words.firstChild.textContent = p;
+          item.append(words);
           item.addEventListener("click", () => { box().value = p; list.innerHTML = ""; });
           list.append(item);
         }
@@ -62,6 +66,33 @@ customElements.define("x-autocomplete", class extends HTMLElement {
 });
 customElements.define("x-dropzone", class extends HTMLElement {
   connectedCallback() { if (!this.shadowRoot) shadow(this, '<div><label for="spl-dropzone-file-input-' + n++ + '">Choose a file or drop it here</label><input type="file" id="spl-dropzone-file-input-' + (n - 1) + '" style="display:none"><span>10MB size limit</span></div>'); }
+});
+// A label as SmartRecruiters draws it: the question slotted in from the page, then the component's own required mark.
+const LABEL = (id, forId) => '<label id="' + id + '" for="' + forId + '"><span><slot name="label-content"></slot><span aria-hidden="true">*</span></span></label>';
+customElements.define("x-question", class extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const id = "spl-form-element_" + n++;
+    shadow(this, '<div>' + LABEL(id + "-label", id) + '<input id="' + id + '" type="text" aria-required="true"></div>');
+  }
+});
+// A radio group: a fieldset around a slot, named by the label beside it. Its rows are the page's own children, slotted in.
+customElements.define("x-radio-group", class extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    const id = "spl-form-element_" + n++;
+    shadow(this, LABEL(id + "-label", id) + '<fieldset role="radiogroup" aria-labelledby="' + id + '-label" aria-required="true"><slot></slot></fieldset>');
+  }
+});
+// A radio row draws its word inside its own root, from its label attribute, and keeps its state in aria-checked.
+customElements.define("x-radio", class extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    this.setAttribute("role", "radio");
+    this.setAttribute("aria-checked", "false");
+    shadow(this, '<label><span>' + this.getAttribute("label") + '</span></label><div style="width:12px;height:12px;border:1px solid"></div>');
+    this.addEventListener("click", () => { for (const r of this.parentElement.querySelectorAll("x-radio")) r.setAttribute("aria-checked", String(r === this)); });
+  }
 });
 customElements.define("x-button", class extends HTMLElement {
   connectedCallback() { if (!this.shadowRoot) shadow(this, '<button type="button"><slot></slot></button>'); }
@@ -86,6 +117,27 @@ ${COMPONENTS}
 <div data-test="footer-next"><x-button>Next</x-button></div>
 </body></html>`;
 
+// The screening page, drawn as SmartRecruiters draws it: the form is a component, and each question a component inside it.
+const SCREENING_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Preliminary questions - Software Engineer Intern</title></head><body>
+${COMPONENTS}
+<x-screening data-test="screening-questions-form"></x-screening>
+<script>
+// A question asked after several paragraphs of notice, longer than a label is kept: the question at its end must survive.
+const NOTICE = "EXPORT COMPLIANCE ASSESSMENT " + "Please read the notice that follows with care before you answer. ".repeat(14) + "Are you a citizen or a lawful permanent resident of the country where the job is located?";
+customElements.define("x-screening", class extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    shadow(this, '<x-question id="question_postal"><span slot="label-content">What is your postal code?</span></x-question>'
+      + '<x-radio-group><span slot="label-content">Are you legally authorized to work in the country where the job is located without restrictions?</span><x-radio label="Yes" value="1"></x-radio><x-radio label="No" value="0"></x-radio></x-radio-group>'
+      + '<x-radio-group><span slot="label-content">Will you now or in the future require sponsorship for employment visa status?</span><x-radio label="Yes" value="1"></x-radio><x-radio label="No" value="0"></x-radio></x-radio-group>'
+      + '<x-question id="question_export"><span slot="label-content">' + NOTICE + '</span></x-question>'
+      + '<p>Additional attachments</p><x-dropzone></x-dropzone>');
+  }
+});
+</script>
+<div data-test="footer-next"><x-button>Submit</x-button></div>
+</body></html>`;
+
 // What SmartRecruiters' form page shows instead of the form when DataDome wants a person to prove themselves.
 const BOT_CHECK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>smartrecruiters.com</title></head><body>
 <iframe src="https://geo.captcha-delivery.com/captcha/?initialCid=test" width="100%" height="500"></iframe></body></html>`;
@@ -108,7 +160,7 @@ describe.skipIf(!existsSync(BROWSER.chromePath))("a form drawn in web components
 
   beforeAll(async () => {
     // No frame is loaded: the bot check's frame is named in the page and never fetched, so the test stays offline.
-    server = createServer((req, res) => res.writeHead(200, { "content-type": "text/html", "content-security-policy": "frame-src 'none'" }).end(req.url === "/plain" ? PLAIN_PAGE : req.url === "/check" ? BOT_CHECK_PAGE : SHADOW_PAGE));
+    server = createServer((req, res) => res.writeHead(200, { "content-type": "text/html", "content-security-policy": "frame-src 'none'" }).end(req.url === "/plain" ? PLAIN_PAGE : req.url === "/check" ? BOT_CHECK_PAGE : req.url === "/screening" ? SCREENING_PAGE : SHADOW_PAGE));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     chrome = await startChrome();
@@ -158,6 +210,35 @@ describe.skipIf(!existsSync(BROWSER.chromePath))("a form drawn in web components
     const heard = await page.evaluate<Record<string, string>>("window.heard");
     expect(heard["first-name-input"]).toBe("Alex");
     expect(heard["email-input"]).toBe("alex@example.com");
+    page.close();
+  }, 60_000);
+
+  it("reads each screening question by the words slotted into its label, and a radio group whose rows are slotted in", async () => {
+    const page = await chrome.tab();
+    await goto(page, `${base}/screening`);
+    const d = await dump(page);
+    const asked = d.fields.filter((f) => f.kind !== "file").map((f) => [f.kind, f.label, f.required, f.options.map((o) => o.label)]);
+    expect(asked).toEqual([
+      ["text", "What is your postal code?", true, []],
+      ["text", expect.stringMatching(/^EXPORT COMPLIANCE ASSESSMENT Please read .* … .*Are you a citizen or a lawful permanent resident of the country where the job is located\?$/), true, []],
+      ["radio", "Are you legally authorized to work in the country where the job is located without restrictions?", true, ["Yes", "No"]],
+      ["radio", "Will you now or in the future require sponsorship for employment visa status?", true, ["Yes", "No"]],
+    ]);
+    // The middle of the notice is what goes, so the label stays inside the dump's bound.
+    expect(String(asked[1]![1]).length).toBeLessThanOrEqual(700);
+    page.close();
+  }, 60_000);
+
+  it("picks a choice in a radio group whose rows are slotted in, and reads it back", async () => {
+    const page = await chrome.tab();
+    await goto(page, `${base}/screening`);
+    const radios = (await dump(page)).fields.filter((f) => f.kind === "radio");
+    const fills = [
+      { selector: radios[0]!.selector, kind: "radio", value: "Yes" },
+      { selector: radios[1]!.selector, kind: "radio", value: "No" },
+    ];
+    expect(await applyFills(page, fills, example)).toEqual([]);
+    expect(await shownValues(page, fills.map((f) => f.selector))).toEqual(["Yes", "No"]);
     page.close();
   }, 60_000);
 

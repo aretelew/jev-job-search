@@ -11,8 +11,9 @@
   const inShadow = (el) => el.getRootNode() instanceof ShadowRoot;
   // An id names an element in its own shadow root, or in one of the roots around it.
   const byId = (el, id) => { for (let r = el.getRootNode(); r; r = r instanceof ShadowRoot ? r.host.getRootNode() : null) { const n = r.getElementById(id); if (n) return n; } return null; };
-  // Whether a holds b, counting what sits in the shadow roots inside a.
-  const holds = (a, b) => { for (let n = b; n; n = n.parentNode instanceof ShadowRoot ? n.parentNode.host : n.parentNode) if (n === a) return true; return false; };
+  // Whether a holds b as the page draws it: counting what sits in the shadow roots inside a, and an element the page
+  // slots into a component, which is drawn inside the slot it goes to (a SmartRecruiters option's place name).
+  const holds = (a, b) => { for (let n = b; n; n = n.assignedSlot || (n.parentNode instanceof ShadowRoot ? n.parentNode.host : n.parentNode)) if (n === a) return true; return false; };
   // The element that has the keyboard, inside whatever shadow roots it sits in.
   const active = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
   // The element drawn at a point, inside whatever shadow roots it sits in.
@@ -33,12 +34,19 @@
   // The words of an element. An icon's fallback text ("SVGs not supported by this browser.") is not one of them.
   // A part of a web component shows the words the page slots into it (a button's "Next", an option's place name),
   // which are not its own text: they are read from its slots.
+  // The words of a node where the page draws them, as dumpFields.js reads them: a slot shows what is slotted into it, and
+  // an element with a shadow root of its own shows that root, its children only where its slots place them.
+  const drawnText = (n) => {
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || /^(STYLE|SCRIPT|TEMPLATE)$/.test(n.tagName)) return "";
+    if (n.tagName === "SLOT") { const got = n.assignedNodes({ flatten: true }); return (got.length ? got : [...n.childNodes]).map(drawnText).join(" "); }
+    if (getComputedStyle(n).display === "none") return "";
+    return [...(n.shadowRoot || n).childNodes].map(drawnText).join(" ");
+  };
   const text = (el) => {
     if (!el) return "";
-    const own = plainText(el);
-    if (own || !inShadow(el) || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return own;
-    const slots = el.tagName === "SLOT" ? [el] : [...el.querySelectorAll("slot")];
-    return slots.flatMap((s) => s.assignedNodes({ flatten: true })).map((n) => (n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? plainText(n) : "")).join(" ").replace(/\s+/g, " ").trim();
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !(inShadow(el) || el.shadowRoot)) return plainText(el);
+    return drawnText(el).replace(/SVGs? not supported by this browser\.?/gi, "").replace(/\s+/g, " ").trim();
   };
   const visible = (el) => {
     if (!el || !el.isConnected) return false;

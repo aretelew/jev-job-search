@@ -40,16 +40,25 @@
   const up = (el) => el.parentElement || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
   // An id names an element in its own shadow root, or in one of the roots around it.
   const byId = (el, id) => { for (let r = el.getRootNode(); r; r = r instanceof ShadowRoot ? r.host.getRootNode() : null) { const n = r.getElementById(id); if (n) return n; } return null; };
-  const plainText = (el) => (el.innerText || el.textContent || "").replace(/SVGs? not supported by this browser\.?/gi, "").replace(/\s+/g, " ").trim();
+  const SVG_FALLBACK = /SVGs? not supported by this browser\.?/gi;
+  const plainText = (el) => (el.innerText || el.textContent || "").replace(SVG_FALLBACK, "").replace(/\s+/g, " ").trim();
+  // The words of a node where the page draws them: a slot shows what is slotted into it, and an element with a shadow
+  // root of its own shows that root, its children only where its slots place them. A part not drawn says nothing.
+  const drawnText = (n) => {
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || /^(STYLE|SCRIPT|TEMPLATE)$/.test(n.tagName)) return "";
+    if (n.tagName === "SLOT") { const got = n.assignedNodes({ flatten: true }); return (got.length ? got : [...n.childNodes]).map(drawnText).join(" "); }
+    if (getComputedStyle(n).display === "none") return "";
+    return [...(n.shadowRoot || n).childNodes].map(drawnText).join(" ");
+  };
   // The words of an element. An icon's fallback text ("SVGs not supported by this browser.") is not one of them.
   // A part of a web component shows the words the page slots into it (a button's "Next", an option's place name),
   // which are not its own text: they are read from its slots.
   const text = (el) => {
     if (!el) return "";
-    const own = plainText(el);
-    if (own || !(el.getRootNode() instanceof ShadowRoot) || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return own;
-    const slots = el.tagName === "SLOT" ? [el] : [...el.querySelectorAll("slot")];
-    return slots.flatMap((s) => s.assignedNodes({ flatten: true })).map((n) => (n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? plainText(n) : "")).join(" ").replace(/\s+/g, " ").trim();
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !(el.getRootNode() instanceof ShadowRoot || el.shadowRoot)) return plainText(el);
+    // Read as the page draws it: a label's own "*" and the question slotted in before it, a radio's word inside the radio's own root.
+    return drawnText(el).replace(SVG_FALLBACK, "").replace(/\s+/g, " ").trim();
   };
   // An attribute value inside a quoted CSS selector: backslashes and quotes escaped.
   const attr = (v) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -469,9 +478,14 @@
   // Button groups: a labelled field whose choices are plain <button>s (Ashby's Yes/No, some custom forms).
   const groupContainers = all("[class*=field-entry i], [class*=fieldEntry], [class*=question i], fieldset, [role=radiogroup], [role=group]");
   const seenGroup = new Set();
-  groupContainers.forEach((c) => {
+  groupContainers.forEach((group) => {
+    const isRadiogroup = group.getAttribute("role") === "radiogroup";
+    // A radiogroup a web component draws around a slot (SmartRecruiters' spl-radio-group) holds no rows of its own: they
+    // are the component's children, slotted in. The group is read, and set, through the component.
+    const slottedInto = isRadiogroup && group.getRootNode() instanceof ShadowRoot && group.querySelector("slot") && !group.querySelector("[role=radio]") ? group.getRootNode().host : null;
+    const c = slottedInto || group;
     // A radiogroup drawn with role=radio rows keeps its real inputs invisible; it is read through the rows.
-    const drawnRadios = c.getAttribute("role") === "radiogroup" && c.querySelector("[role=radio]") && ![...c.querySelectorAll("input[type=radio]")].some((r) => seenRadio.has(r));
+    const drawnRadios = isRadiogroup && c.querySelector("[role=radio]") && ![...c.querySelectorAll("input[type=radio]")].some((r) => seenRadio.has(r));
     // Skip a container whose control was already read. An input nobody can see (Ashby keeps a hidden checkbox
     // behind its Yes and No buttons) does not count: the buttons are the control.
     if (!drawnRadios && [...c.querySelectorAll("input, select, textarea")].some((x) => x.type !== "hidden" && (dumped.has(x) || visible(x)))) return;
@@ -481,7 +495,9 @@
     if (buttons.length < 2 || buttons.length > 12) return;
     if ([...seenGroup].some((prev) => prev.contains(c) || c.contains(prev))) return;
     seenGroup.add(c);
-    const labelEl = drawnRadios ? null : c.querySelector("label, legend, [class*=question-title i], [class*=label i], h2, h3, h4");
+    // The element the group itself names as its label says which question it is, when it names one.
+    const namedBy = slottedInto && group.getAttribute("aria-labelledby") ? byId(group, group.getAttribute("aria-labelledby").split(/\s+/)[0]) : null;
+    const labelEl = namedBy || (drawnRadios ? null : c.querySelector("label, legend, [class*=question-title i], [class*=label i], h2, h3, h4"));
     const label = labelEl ? text(labelEl) : questionFor(c) || text(c).split("\n")[0];
     const selected = buttons.find((b) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" || /selected|active|checked/i.test(b.className) || b.dataset.state === "on" || b.dataset.state === "checked" || b.dataset.selected === "true");
     fields.push({
@@ -490,10 +506,10 @@
       selector: groupSelectorFor(c),
       kind: "radio",
       name: c.getAttribute("data-field-path") || "",
-      label: label.replace(/\s*[*✱]\s*$/, "").replace(/^\s*[*✱]\s*/, "").slice(0, LABEL_MAX),
+      label: clip(label.replace(/\s*[*✱]\s*$/, "").replace(/^\s*[*✱]\s*/, "")),
       hint: hintFor(c),
       placeholder: "",
-      required: /required/i.test(labelEl?.className || "") || /[*✱]\s*$|^\s*[*✱]/.test(labelEl ? text(labelEl) : label) || c.getAttribute("aria-required") === "true" || !!c.querySelector('[aria-required="true"], input[required]'),
+      required: /required/i.test(labelEl?.className || "") || /[*✱]\s*$|^\s*[*✱]/.test(labelEl ? text(labelEl) : label) || c.getAttribute("aria-required") === "true" || group.getAttribute("aria-required") === "true" || !!c.querySelector('[aria-required="true"], input[required]'),
       value: selected ? text(selected) : "",
       options: buttons.map((b) => ({ value: text(b), label: text(b) })),
       accept: "",
