@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ProfileSchema, type Profile } from "../src/profile/schema.js";
 import { PROFILE_KEYS, profileFacts, valueFor } from "../src/profile/fieldKeys.js";
-import { alternatesFor, datePart, genericSourceFor, approvesAgreements, authForCountry, categoryOf, educationDatePlan, employmentDatePlan, fileBoxWants, gateAnswer, hasChoosableOptions, isSlotChoice, planField, questionsFor, sectionOf, valueForJob } from "../src/forms/mapForm.js";
+import { alternatesFor, datePart, genericSourceFor, approvesAgreements, authForCountry, categoryOf, educationDatePlan, fileBoxWants, gateAnswer, isSlotChoice, planField, questionsFor, valueForJob } from "../src/forms/mapForm.js";
+import { hasChoosableOptions } from "../src/forms/fields.js";
+import { employmentDatePlan, sectionOf } from "../src/forms/workHistory.js";
 import { FieldsDump, isApplicationForm, type DumpedField } from "../src/forms/fields.js";
 import type { Job } from "../src/jobs/normalize.js";
 

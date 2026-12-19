@@ -8,8 +8,8 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { BROWSER, FORM, MEMORY, PATHS, RUN } from "../config.js";
-import { isApplicationForm, ticks, type DumpedField, type FieldsDump, type FillPlan } from "../forms/fields.js";
-import { gateAnswer, hasChoosableOptions, mapForm } from "../forms/mapForm.js";
+import { hasChoosableOptions, isApplicationForm, ticks, type DumpedField, type FieldsDump, type FillPlan } from "../forms/fields.js";
+import { gateAnswer, mapForm } from "../forms/mapForm.js";
 import { decidePageState } from "../forms/pageState.js";
 import type { JevClient } from "../jev/client.js";
 import { applyUrlFor, type Job } from "../jobs/normalize.js";

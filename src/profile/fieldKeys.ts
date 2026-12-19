@@ -228,6 +228,15 @@ export function mostRecentJob(profile: Profile): Experience | null {
   return profile.experience.find((e) => e.paid) ?? profile.experience[0] ?? null;
 }
 
+/**
+ * The roles a work history section with several blocks lists, one per block: the most recent job
+ * first, the one a lone block means, then every other role in the profile's order.
+ */
+export function workHistory(profile: Profile): Experience[] {
+  const first = mostRecentJob(profile);
+  return first ? [first, ...profile.experience.filter((e) => e !== first)] : [];
+}
+
 /** Whole years of paid experience, rounded down, minimum 0. A club or a team (paid: false) does not count. */
 export function yearsOfExperience(profile: Profile): number {
   let months = 0;

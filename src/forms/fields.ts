@@ -4,6 +4,7 @@
  * fillFields.js applies the plan.
  */
 import { z } from "zod";
+import { FORM } from "../config.js";
 
 /** calendar: a date box that cannot be typed into and is set by clicking through its pop-up of months and days. */
 export const FieldKind = z.enum(["text", "email", "tel", "url", "number", "date", "calendar", "textarea", "select", "combobox", "radio", "checkbox", "file"]);
@@ -141,3 +142,12 @@ export const FillPlan = z.object({
   jevCostUsd: z.number(),
 });
 export type FillPlan = z.infer<typeof FillPlan>;
+
+/** A list JEV can pick from directly: present, and short enough to show whole. */
+export function hasChoosableOptions(f: DumpedField): boolean {
+  return (f.kind === "select" || f.kind === "radio" || f.kind === "combobox") && f.options.length > 0 && f.options.length <= FORM.maxOptionsForJev;
+}
+
+/** What every planned field carries from the box it plans for. */
+export const planBase = (f: DumpedField) => ({ id: f.id, selector: f.selector, kind: f.kind, label: f.label, required: f.required, optionLabel: null as string | null });
+

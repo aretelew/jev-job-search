@@ -14,12 +14,13 @@ import { CHOICE_PATH, isoOf, shapedForBox, toYmd } from "../util/dates.js";
 import type { JevClient } from "../jev/client.js";
 import { choice, noul } from "../jev/questions.js";
 import type { Answer, ChoiceAnswer, NoulAnswer, Questions } from "../jev/types.js";
-import { ALL_KEYS, currentJob, isProfileKey, isSpecialKey, listFor, mostRecentJob, profileFacts, valueFor, valueIfRequired, type FieldKey } from "../profile/fieldKeys.js";
+import { ALL_KEYS, currentJob, isProfileKey, isSpecialKey, listFor, profileFacts, valueFor, valueIfRequired, type FieldKey } from "../profile/fieldKeys.js";
 import { candidatePreferences, monthName, sponsorshipLater, type AgreementKind, type Profile } from "../profile/schema.js";
 import { BANK_INTENTS } from "../answers/bank.js";
 import { countryOfLocations, locationTier } from "../jobs/hardFilters.js";
 import type { Job } from "../jobs/normalize.js";
-import { ticks, type DumpedField, type FieldsDump, type FillPlan, type PlannedField } from "./fields.js";
+import { hasChoosableOptions, planBase, ticks, type DumpedField, type FieldsDump, type FillPlan, type PlannedField } from "./fields.js";
+import { EMPLOYMENT_NEIGHBOUR, employmentDatePlan, rolePerBlock, sectionOf, workdayWorkPlan } from "./workHistory.js";
 import { documentPolicy, documentsFor, tailorJob } from "../documents/tailor.js";
 import { loadQueue } from "../jobs/queue.js";
 import { planLocations } from "./locations.js";
@@ -28,9 +29,6 @@ import { capOf, capTicks } from "./groups.js";
 import { salaryRule } from "../profile/pay.js";
 
 const NONE = "__none__";
-
-/** What every planned field carries from the box it plans for. */
-const planBase = (f: DumpedField) => ({ id: f.id, selector: f.selector, kind: f.kind, label: f.label, required: f.required, optionLabel: null as string | null });
 
 export function buildFormState(profile: Profile, job: Job, dump: FieldsDump, fields: DumpedField[]): Record<string, unknown> {
   const later = sponsorshipLater(profile);
@@ -99,7 +97,7 @@ export function buildFormState(profile: Profile, job: Job, dump: FieldsDump, fie
 }
 
 /** Raised whenever the gates below change, so a plan cached under the old rules is not reused. */
-const PLAN_VERSION = 34;
+const PLAN_VERSION = 37;
 
 /** A box that asks for somebody else's contact details: a reference, a supervisor, an emergency contact. Never the applicant's. */
 const OTHER_PERSON = /\b(reference|referee|referr(?:al|er)|referred by|supervisor|manager|emergency|next of kin|recruiter|contact person|guardian|parent|spouse|alternate|secondary)\b/i;
@@ -421,11 +419,6 @@ export function questionsFor(fields: DumpedField[]): Questions {
   return q;
 }
 
-/** A list JEV can pick from directly: present, and short enough to show whole. */
-export function hasChoosableOptions(f: DumpedField): boolean {
-  return (f.kind === "select" || f.kind === "radio" || f.kind === "combobox") && f.options.length > 0 && f.options.length <= FORM.maxOptionsForJev;
-}
-
 const SALARY_LABEL = /salary|compensation|desired pay|expected pay|pay (rate|range|expectation)|hourly rate|wage/i;
 
 const EDUCATION_NEIGHBOUR = /school|university|college|degree|field of study|major|education|graduat|start date|end date/i;
@@ -457,92 +450,6 @@ export function educationDatePlan(f: DumpedField, previous: DumpedField[], profi
   const base = { id: f.id, selector: f.selector, kind: f.kind, label: f.label, required: f.required };
   if (!opt) return { ...base, action: "review", key: isStart ? "education_start_date" : "graduation_date", value: null, optionLabel: null, confidence: 0.4, note: `education ${isStart ? "start" : "end"} date, no matching option for ${monthName(month)} ${year}` };
   return { ...base, action: "fill", key: isStart ? "education_start_date" : "graduation_date", value: f.kind === "select" ? opt.value : opt.label, optionLabel: opt.label, confidence: 1, note: "degree date from the profile" };
-}
-
-const EMPLOYMENT_NEIGHBOUR = /company|employer|job title|^title$|position|^role$/i;
-const SCHOOL_NEIGHBOUR = /school|university|college|degree|discipline|field of study|major/i;
-const WORK_DATE_LABEL = /^(start|end)\s*(?:date)?\s*(month|year)?$/i;
-const CURRENT_ROLE = /^(current role|current position|i currently work here|currently work here)$/i;
-
-/** Which block a date field sits in, from the nearest field above it that is not itself a date. */
-export function sectionOf(previous: DumpedField[]): "education" | "employment" | null {
-  for (let i = previous.length - 1; i >= 0; i--) {
-    const label = (previous[i] as DumpedField).label.trim();
-    if (/^(start|end)\b/i.test(label) || CURRENT_ROLE.test(label)) continue;
-    if (EMPLOYMENT_NEIGHBOUR.test(label)) return "employment";
-    return SCHOOL_NEIGHBOUR.test(label) ? "education" : null;
-  }
-  return null;
-}
-
-/** A box of a Workday work-history block, named by its id: "#workExperience-9--location", "#workExperience-9--startDate-dateSectionMonth-input". */
-const WORKDAY_WORK = /workExperience-(\d+)--([a-zA-Z]+)(?:-dateSection(Month|Year))?/;
-
-/**
- * A Workday work-history block, answered in code from the profile's most recent job by the part each
- * box's id names: title, company, the job's own location, whether the person works there now, and the
- * From and To dates. Its labels ("Location", "Month") cannot tell a job's location from the person's
- * home, or a job's dates from a degree's. Only the first block is the most recent job; another is JEV's.
- */
-export function workdayWorkPlan(f: DumpedField, fields: DumpedField[], profile: Profile): PlannedField | null {
-  const m = WORKDAY_WORK.exec(f.selector);
-  const exp = mostRecentJob(profile);
-  if (!m || !exp) return null;
-  const blocks = [...new Set(fields.map((x) => WORKDAY_WORK.exec(x.selector)?.[1]).filter(Boolean))];
-  if (blocks[0] !== m[1]) return null;
-  const [, , part, datePart] = m;
-  const base = planBase(f);
-  const fill = (key: string, value: string, note: string): PlannedField => ({ ...base, action: "fill", key, value, confidence: 1, note });
-  if (part === "jobTitle") return fill("most_recent_title", exp.title, "the most recent job, from the profile");
-  if (part === "companyName") return fill("most_recent_company", exp.company, "the most recent job, from the profile");
-  if (part === "location") return exp.location ? fill("employment_location", exp.location, "where the job was, from the profile") : null;
-  // A box the page ticked on its own is unticked: the job has ended.
-  if (part === "currentlyWorkHere") return exp.current ? fill("checked", "true", "the most recent job is the current one") : fill("unchecked", "false", "the most recent job has ended");
-  if (part !== "startDate" && part !== "endDate") return null;
-  const isStart = part === "startDate";
-  const date = /^(\d{4})-(\d{2})/.exec(isStart ? exp.start : exp.end);
-  if (!date) return !isStart && exp.current ? { ...base, action: "skip", key: "leave_blank", value: null, confidence: 1, note: "still in this job, no end date" } : null;
-  const key = isStart ? "employment_start_date" : "employment_end_date";
-  if (datePart === "Year") return fill(key, date[1] as string, "work history date from the profile");
-  if (datePart === "Month") return fill(key, String(parseInt(date[2] as string, 10)), "work history date from the profile");
-  return null;
-}
-
-/**
- * Dates and the "current role" box of a work-history block are facts about the most recent job
- * in the profile, so they are resolved in code. Returns null when the field is not one of these.
- */
-export function employmentDatePlan(f: DumpedField, previous: DumpedField[], profile: Profile): PlannedField | null {
-  const exp = mostRecentJob(profile);
-  if (!exp || sectionOf(previous) !== "employment") return null;
-  const label = f.label.trim();
-  const base = planBase(f);
-  if (f.kind === "checkbox" && CURRENT_ROLE.test(label)) {
-    return exp.current
-      ? { ...base, action: "fill", key: "checked", value: "true", confidence: 1, note: "the most recent job is the current one" }
-      : { ...base, action: "skip", key: "unchecked", value: null, confidence: 1, note: "the most recent job has ended" };
-  }
-  const m = WORK_DATE_LABEL.exec(label);
-  if (!m) return null;
-  const isStart = /^start/i.test(m[1] as string);
-  const date = /^(\d{4})-(\d{2})/.exec(isStart ? exp.start : exp.end);
-  if (!date) return isStart || !exp.current ? null : { ...base, action: "skip", key: "leave_blank", value: null, confidence: 1, note: "still in this job, no end date" };
-  const year = date[1] as string;
-  const month = parseInt(date[2] as string, 10);
-  const labels = f.options.map((o) => o.label.trim());
-  const part = (m[2]?.toLowerCase() as "month" | "year" | undefined) ?? (labels.filter((l) => /^(19|20)\d\d$/.test(l)).length >= 2 ? "year" : labels.length ? "month" : undefined);
-  const key = isStart ? "employment_start_date" : "employment_end_date";
-  const note = "work history date from the profile";
-  if ((f.kind === "select" || f.kind === "combobox") && f.options.length) {
-    const name = monthName(month).toLowerCase();
-    const opt = part === "year"
-      ? f.options.find((o) => o.label.trim() === year || o.value === year)
-      : f.options.find((o) => o.label.trim().toLowerCase().startsWith(name.slice(0, 3)) || o.label.trim() === String(month) || o.label.trim() === String(month).padStart(2, "0") || o.value === String(month));
-    if (!opt) return { ...base, action: "review", key, value: null, confidence: 0.4, note: `work history ${isStart ? "start" : "end"} date, no matching option for ${monthName(month)} ${year}` };
-    return { ...base, action: "fill", key, value: f.kind === "select" ? opt.value : opt.label, optionLabel: opt.label, confidence: 1, note };
-  }
-  if (part === "year" && (f.kind === "text" || f.kind === "number")) return { ...base, action: "fill", key, value: year, confidence: 1, note };
-  return null;
 }
 
 const SLOT_LABEL = /assess|interview|session|time slot|schedule|appointment|attend|preferred date/i;
@@ -625,7 +532,9 @@ export async function mapForm(jev: JevClient, profile: Profile, job: Job, dump: 
   const places = { relocate: profile.preferences.willingToRelocate, offices: profile.preferences.preferredOffices };
   // A plan that signs for the person dates the signature today, so it is not reused tomorrow.
   const signedOn = profile.preferences.signForMe ? new Date().toDateString() : null;
-  const key = hashOf({ fields, submit: dump.submitSelectors, state: buildFormState(profile, job, { ...dump, url: "" }, []), agreements, places, signedOn, form: FORM, documents: documentPolicy(), version: PLAN_VERSION });
+  // Which role a work history block keeps goes by the company the page already shows in it (rolePerBlock).
+  const shownRoles = dump.fields.filter((f) => EMPLOYMENT_NEIGHBOUR.test(f.label)).map((f) => f.value);
+  const key = hashOf({ fields, submit: dump.submitSelectors, state: buildFormState(profile, job, { ...dump, url: "" }, []), agreements, places, signedOn, shownRoles, form: FORM, documents: documentPolicy(), version: PLAN_VERSION });
   const hit = plans.get(key);
   if (hit) return { ...hit, jobId: job.id, url: dump.url, jevCostUsd: 0 };
   const plan = await mapFormFresh(jev, profile, job, dump);
@@ -720,7 +629,8 @@ async function mapFormFresh(jev: JevClient, profile: Profile, job: Job, dump: Fi
     });
   });
   // A group of tick boxes whose question says how many it takes gets no more than that.
-  const ordered = capTicks(dump.fields.map((f) => planned.find((p) => p.id === f.id) as PlannedField), dump.fields);
+  // A work history with several blocks gives each block its own role, not the most recent job in every one.
+  const ordered = rolePerBlock(capTicks(dump.fields.map((f) => planned.find((p) => p.id === f.id) as PlannedField), dump.fields), dump.fields, profile);
   return {
     jobId: job.id,
     url: dump.url,
