@@ -317,11 +317,12 @@ program
 
 program
   .command("tailor <ids...>")
-  .description("Write a one-page resume, and with --cover a cover letter, for each job from your profile. Every claim is checked against the profile; the PDFs go to documents/tailored/<Company>_<Role>_<id>/")
+  .description("Write a one-page resume, and with --cover a cover letter, for each job from your profile. Every claim is checked against the profile; the PDFs go to documents/tailored/<Company>_<Role>_<id>/. An id can also be a posting's link, as for apply")
   .option("--cover", "also write a cover letter")
   .option("--fresh", "write again even when documents for this job exist")
   .option("--open", "open each PDF when it is written")
-  .action(async (ids: string[], o: { cover?: boolean; fresh?: boolean; open?: boolean }) => {
+  .action(async (given: string[], o: { cover?: boolean; fresh?: boolean; open?: boolean }) => {
+    const ids = await idsFromLinks(given);
     const profile = loadProfile();
     const entries = loadQueue().entries.filter((e) => ids.includes(e.job.id));
     for (const id of ids) if (!entries.some((e) => e.job.id === id)) console.log(`${id}  not in the queue`);
