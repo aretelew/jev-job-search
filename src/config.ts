@@ -406,6 +406,8 @@ export const BROWSER = {
   /** A page that still looks like the form after that, with no error on it, is given this much longer: some boards take their time to confirm. */
   confirmMs: 20_000,
   pollMs: 150,
+  /** Most entries taken off one page in sections the profile fills nothing in (`dropEntries`). */
+  maxDroppedEntries: 5,
 } as const;
 
 /**

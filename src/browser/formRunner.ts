@@ -20,7 +20,7 @@ import { contextFingerprint, resolveOpenFields, type OpenField, type Resolution 
 import type { OtherRole, QueueEntry } from "../jobs/queue.js";
 import { closeTab, ensureBrowser, newBackgroundWindow, Page, sleep } from "./cdp.js";
 import { candidateOptions, closestOptions, readDropdownOptions } from "./dropdowns.js";
-import { openSections } from "./sections.js";
+import { dropEntries, openSections } from "./sections.js";
 import { applyFills, clearBox, TYPED_KINDS, uploadFile, type FillGuide } from "./fill.js";
 import { isProfileKey } from "../profile/fieldKeys.js";
 import { learn, notesFor, signatureOf, type Method } from "../knowledge/sites.js";
@@ -152,6 +152,8 @@ async function fillPage(page: Page, jev: JevClient, profile: Profile, job: Job, 
   liveStep(job.id, "mapping", `Page ${at.page}: deciding what goes in each of ${d.fields.length} fields`, at.page);
   // Sections closed behind an "Add" button (Workday's Education, Languages) are opened when the profile can fill them; the re-read below takes in their boxes.
   await openSections(page, profile);
+  // An entry Workday's resume reader added where the profile fills nothing (a certification) is taken off, attachments and all.
+  await dropEntries(page);
   await readDropdownOptions(page, d.fields);
   // A page that was still drawing itself when it was read has more on it now (Workday brings its sections in one by one).
   // It is read again, so the plan is made from the whole page and not from its first half.

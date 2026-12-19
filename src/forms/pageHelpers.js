@@ -341,6 +341,29 @@
       }
       return out;
     },
+    /**
+     * The Delete button of each entry already in a section, as Workday draws it: an entry is a group
+     * ("Certifications and Licenses 1") inside its section's group ("Certifications and Licenses"),
+     * and its own Delete button sits in it, not in a group nested deeper.
+     */
+    sectionEntries() {
+      const nameOf = (g) => {
+        const by = g && g.getAttribute("aria-labelledby");
+        const named = by && document.getElementById(by);
+        return named ? text(named) : "";
+      };
+      const out = [];
+      for (const b of document.querySelectorAll("button")) {
+        if (!visible(b) || text(b).toLowerCase() !== "delete") continue;
+        const entry = b.closest('[role="group"][aria-labelledby]');
+        const section = entry && entry.parentElement ? entry.parentElement.closest('[role="group"][aria-labelledby]') : null;
+        const name = nameOf(section);
+        const own = nameOf(entry);
+        if (!name || !own.startsWith(name + " ") || !/^\d+$/.test(own.slice(name.length + 1))) continue;
+        out.push({ section: name, ...center(b) });
+      }
+      return out;
+    },
     /** True for a box that only searches once Enter is pressed (Workday's search-and-pick box). */
     searchesOnEnter(sel) {
       const el = q(sel);
