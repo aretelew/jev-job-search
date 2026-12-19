@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateFormatOf, isoOf, monthOfHeading, shapedForBox, showsDate, showsValue, toYmd } from "../src/util/dates.js";
+import { dateFormatOf, isoOf, monthOfHeading, shapedForBox, showsDate, showsMonth, showsValue, toYmd, yearsOfHeading } from "../src/util/dates.js";
 
 describe("toYmd", () => {
   it("reads the ways a date is written", () => {
@@ -92,5 +92,25 @@ describe("showsValue, one value inside another", () => {
     expect(showsValue("Female", "Female, she/her")).toBe(true);
     expect(showsValue("Portland", "Portland, Oregon")).toBe(true);
     expect(showsValue("linkedin.com/in/someone", "https://linkedin.com/in/someone")).toBe(true);
+  });
+});
+
+describe("month and year pickers", () => {
+  it("reads a month written as MM/YYYY, the way a month picker's box shows it", () => {
+    expect(toYmd("03/2025")).toEqual({ year: 2025, month: 3, day: 1 });
+    expect(toYmd("13/2025")).toBeNull();
+  });
+
+  it("reads the years a picker's heading spans", () => {
+    expect(yearsOfHeading("2026")).toEqual({ from: 2026, to: 2026 });
+    expect(yearsOfHeading("2020 - 2029")).toEqual({ from: 2020, to: 2029 });
+    expect(yearsOfHeading("Choose")).toBeNull();
+  });
+
+  it("takes a box set through a month picker as the month meant, whatever day it would be", () => {
+    expect(showsMonth("03/2025", { year: 2025, month: 3 })).toBe(true);
+    expect(showsMonth("Mar 2025", { year: 2025, month: 3 })).toBe(true);
+    expect(showsMonth("04/2025", { year: 2025, month: 3 })).toBe(false);
+    expect(showsMonth("", { year: 2025, month: 3 })).toBe(false);
   });
 });

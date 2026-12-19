@@ -653,6 +653,9 @@ async function mapFormFresh(jev: JevClient, profile: Profile, job: Job, dump: Fi
   };
 }
 
+/** The month-and-year key a year-only key belongs to, for a calendar that cannot be set to a bare year. */
+const YEAR_TO_DATE: Partial<Record<string, FieldKey>> = { education_start_year: "education_start_date", graduation_year: "graduation_date" };
+
 export function planField(f: DumpedField, answer: Answer | undefined, profile: Profile, job: Job): PlannedField {
   const base = planBase(f);
   // A reference's email or a supervisor's phone is not the applicant's: such a box is never filled from the profile.
@@ -762,7 +765,9 @@ export function planField(f: DumpedField, answer: Answer | undefined, profile: P
     }
     if (f.kind === "calendar") {
       // A calendar takes a day. A value that names only a month is its first day; anything that is not a date goes to Claude.
-      const day = toYmd(value);
+      // A calendar under a year-only label ("Start Year(YYYY)") still sets a date: the degree's own month and year, from the profile.
+      const whole = YEAR_TO_DATE[key];
+      const day = toYmd((whole && valueForJob(profile, job, whole, f.label)) || value);
       if (!day) return { ...base, action: "review", key, value: null, confidence: a.confidence, note: "the calendar needs a date, and the profile's value is not one" };
       return { ...base, action: "fill", key, value: isoOf(day), confidence: a.confidence, note };
     }

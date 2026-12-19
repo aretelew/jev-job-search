@@ -602,3 +602,15 @@ describe("a search box whose list says it holds nothing", () => {
     expect(dump.fields[1]?.options.map((o) => o.label)).toEqual(["Other"]);
   });
 });
+
+describe("a calendar under a year-only label", () => {
+  const pick = (choice: string) => ({ type: "choice" as const, choice, probabilities: { [choice]: 1 }, confidence: 0.9 });
+  it("is set to the degree's own month and year, since a calendar takes no bare year", () => {
+    const cal = field({ kind: "calendar", label: "From Start Year(YYYY)" });
+    expect(planField(cal, pick("education_start_year"), profile, job([]))).toMatchObject({ action: "fill", value: "2024-09-01" });
+    expect(planField({ ...cal, label: "To End Year(YYYY)" }, pick("graduation_year"), profile, job([]))).toMatchObject({ action: "fill", value: "2027-04-01" });
+  });
+  it("leaves a plain year box with the year", () => {
+    expect(planField(field({ label: "Start year" }), pick("education_start_year"), profile, job([]))).toMatchObject({ action: "fill", value: "2024" });
+  });
+});

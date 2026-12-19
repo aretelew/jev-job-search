@@ -405,35 +405,52 @@
     },
     /**
      * The calendar that belongs to a date box, as the runner needs it to click through: whether it
-     * is open, the month it shows, where its two arrows are, and where each day of that month is.
+     * is open, which view it shows, the heading of that view, where its two arrows are, and where
+     * each cell is. A picker shows days under a month ("October 2026"), months under a year
+     * ("2026"), or years under a decade ("2020 - 2029"). A cell's number is its day, its month
+     * (1 to 12) or its year.
      */
     calendar(sel) {
-      const closed = { open: false, heading: "", prev: { x: 0, y: 0, ok: false }, next: { x: 0, y: 0, ok: false }, days: [] };
+      const closed = { open: false, view: "day", heading: "", prev: { x: 0, y: 0, ok: false }, next: { x: 0, y: 0, ok: false }, days: [] };
       const el = q(sel);
       if (!el) return closed;
       const PICKER = '[class*="date-picker" i], [class*="datepicker" i], [class*="calendar" i], [role=dialog], [role=grid]';
       const item = el.closest("[variant], [class*=form-item i], [class*=field i]") || el.parentElement;
+      const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+      const monthOf = (n) => { const m = /^([a-z]{3,9})\.?$/i.exec(text(n)); const i = m ? MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) : -1; return i >= 0 && (m[1].length === 3 || "january february march april may june july august september october november december".split(" ")[i].startsWith(m[1].toLowerCase())) ? i + 1 : 0; };
+      const VIEWS = [
+        { view: "day", least: 7, number: (n) => (/^\d{1,2}$/.test(text(n)) ? Number(text(n)) : 0) },
+        { view: "month", least: 12, number: monthOf },
+        { view: "year", least: 10, number: (n) => (/^(19|20)\d\d$/.test(text(n)) ? Number(text(n)) : 0) },
+      ];
+      const CELL = 'button, td, span, [role=gridcell], [class*="day" i], [class*="month" i], [class*="year" i]';
+      const leaves = (p, v) => [...p.querySelectorAll(CELL)].filter((n) => visible(n) && v.number(n) && !n.querySelector(CELL.replace(/, span/, "")) && ![...n.children].some((c) => v.number(c)));
+      // A calendar is whatever holds a week of day numbers, a year of month names or a decade of years. A calendar icon matches the same words and holds none.
+      const viewOf = (p) => (p instanceof HTMLElement && visible(p) ? VIEWS.find((v) => leaves(p, v).length >= v.least) : undefined);
       // The pop-up sits in the field itself, or the page draws it at the end of the document.
-      const isDay = (n) => /^\d{1,2}$/.test(text(n));
-      // A calendar is whatever holds a week or more of day numbers. A calendar icon matches the same words and holds none.
-      const holdsDays = (p) => p instanceof HTMLElement && visible(p) && [...p.querySelectorAll("button, td, [role=gridcell]")].filter((n) => visible(n) && isDay(n)).length >= 7;
-      const near = item ? [...item.querySelectorAll(PICKER)].filter(holdsDays) : [];
-      const anywhere = near.length ? near : [...document.querySelectorAll(PICKER)].filter(holdsDays);
+      const near = item ? [...item.querySelectorAll(PICKER)].filter(viewOf) : [];
+      const anywhere = near.length ? near : [...document.querySelectorAll(PICKER)].filter(viewOf);
       const pop = anywhere.find((p) => !anywhere.some((o) => o !== p && o.contains(p)));
       if (!pop) return closed;
-      const MONTH = /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s,]+\d{4}|\d{4}[\s,]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
+      const v = viewOf(pop);
+      const cells = leaves(pop, v);
       const OUTSIDE = /not-this-month|outside|other-month|adjacent|prev-month|next-month|disabled|muted/i;
-      const cells = [...pop.querySelectorAll('button, td, [role=gridcell], [class*="day" i]')].filter((n) => visible(n) && isDay(n) && !n.querySelector('button, td, [role=gridcell]'));
-      const days = cells.filter((n) => !OUTSIDE.test(String(n.getAttribute("class") || "")) && n.getAttribute("aria-disabled") !== "true" && !n.disabled);
+      const days = cells.filter((n) => !OUTSIDE.test(String(n.getAttribute("class") || "")) && n.getAttribute("aria-disabled") !== "true" && n.getAttribute("data-p-disabled") !== "true" && !n.disabled);
       if (!cells.length) return closed;
       const first = cells[0];
-      const headingEl = [...pop.querySelectorAll("*")].find((n) => n.children.length === 0 && MONTH.test(text(n)) && text(n).length < 30 && (n.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const before = (n) => !!(n.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const HEADING = {
+        day: /(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s,]+\d{4}|\d{4}[\s,]+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i,
+        month: /^(19|20)\d\d$/,
+        year: /^(19|20)\d\d\s*[-\u2013\u2014]\s*(19|20)\d\d$/,
+      }[v.view];
+      const headingEl = [...pop.querySelectorAll("*")].find((n) => n.children.length === 0 && HEADING.test(text(n)) && text(n).length < 30 && before(n));
       // Pickers with a month list and a year box have no single heading: their header's text is read whole.
       const selects = [...pop.querySelectorAll("select")].filter(visible).map((s2) => text(s2.selectedOptions[0]));
       const yearBox = [...pop.querySelectorAll('input[type=number], input[class*="year" i]')].filter(visible).map((i) => i.value);
       const heading = headingEl ? text(headingEl) : [...selects, ...yearBox].join(" ");
-      // The arrows are the buttons above the days that are not days. By name when they are named, else first and last.
-      const arrows = [...pop.querySelectorAll('button, [role=button], a, [class*="nav" i], [class*="arrow" i]')].filter((n) => visible(n) && !isDay(n) && !cells.includes(n) && (n.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING));
+      // The arrows are the buttons above the cells that are not cells, nor the heading. By name when they are named, else first and last.
+      const arrows = [...pop.querySelectorAll('button, [role=button], a, [class*="nav" i], [class*="arrow" i]')].filter((n) => visible(n) && !v.number(n) && !cells.includes(n) && n !== headingEl && !n.contains(headingEl) && before(n));
       const named = (re) => arrows.find((n) => re.test(`${n.getAttribute("aria-label") || ""} ${n.getAttribute("class") || ""} ${n.title || ""}`));
       const prev = named(/prev|back|earlier|left/i) || arrows[0];
       const next = named(/next|forward|later|right/i) || arrows[arrows.length - 1];
@@ -445,7 +462,7 @@
         const r = n.getBoundingClientRect();
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, ok: r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight };
       };
-      return { open: true, heading, prev: at(prev), next: prev === next ? { x: 0, y: 0, ok: false } : at(next), days: days.map((n) => ({ day: Number(text(n)), ...at(n) })).filter((d) => d.ok) };
+      return { open: true, view: v.view, heading, prev: at(prev), next: prev === next ? { x: 0, y: 0, ok: false } : at(next), days: days.map((n) => ({ day: v.number(n), ...at(n) })).filter((d) => d.ok) };
     },
     /** Centre of one choice in a button group or a drawn radio row, for a real click. */
     groupOptionPoint(sel, label) {

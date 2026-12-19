@@ -16,7 +16,7 @@ const monthIndex = (word: string) => {
 
 /**
  * A date from the ways a profile or the writer states one: 2027-05-03, 05/03/2027, May 3, 2027,
- * 3 May 2027, and a bare month, May 2027, which is taken as its first day.
+ * 3 May 2027, and a bare month, May 2027 or 05/2027, which is taken as its first day.
  */
 export function toYmd(value: string): Ymd | null {
   const v = value.trim();
@@ -24,6 +24,8 @@ export function toYmd(value: string): Ymd | null {
   if (m) return valid({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3] ?? 1) });
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v);
   if (m) return valid({ year: Number(m[3]), month: Number(m[1]), day: Number(m[2]) });
+  m = /^(\d{1,2})\/(\d{4})$/.exec(v);
+  if (m) return valid({ year: Number(m[2]), month: Number(m[1]), day: 1 });
   m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(v);
   if (m && monthIndex(m[1] as string) >= 0) return valid({ year: Number(m[3]), month: monthIndex(m[1] as string) + 1, day: Number(m[2]) });
   m = /^(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(v);
@@ -45,6 +47,19 @@ export function monthOfHeading(heading: string): { year: number; month: number }
   const year = /\b(19|20)\d{2}\b/.exec(heading)?.[0];
   const word = heading.split(/[^A-Za-z]+/).find((w) => w.length >= 3 && monthIndex(w) >= 0);
   return year && word ? { year: Number(year), month: monthIndex(word) + 1 } : null;
+}
+
+/** The years a year picker's heading spans: "2020 - 2029". A heading that names one year spans only it. */
+export function yearsOfHeading(heading: string): { from: number; to: number } | null {
+  const years = (heading.match(/\b(?:19|20)\d{2}\b/g) ?? []).map(Number);
+  if (!years.length) return null;
+  return { from: Math.min(...years), to: Math.max(...years) };
+}
+
+/** True when a box set through a month picker ("03/2025", "Mar 2025") shows the month and year that were meant. */
+export function showsMonth(shown: string, d: Pick<Ymd, "year" | "month">): boolean {
+  const s = toYmd(shown);
+  return !!s && s.year === d.year && s.month === d.month;
 }
 
 /** True when what a date box shows is the date that was meant, however the box writes it. */
