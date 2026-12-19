@@ -90,8 +90,9 @@ export function loadPlan(jobId: string): { dump: FieldsDump; plan: FillPlan } {
  * are (kind, label, name), in the order they appear, never by their selector alone.
  * moved: old selector to new, for controls that are still there under another selector.
  * fresh: controls that were not there before.
+ * gone: selectors of controls the page no longer holds at all, under any selector.
  */
-export function comparePages(before: FieldsDump, after: FieldsDump): { moved: Map<string, string>; fresh: FieldsDump["fields"] } {
+export function comparePages(before: FieldsDump, after: FieldsDump): { moved: Map<string, string>; fresh: FieldsDump["fields"]; gone: string[] } {
   const identity = (f: FieldsDump["fields"][number]) => `${f.kind}|${f.label}|${f.name}`;
   const earlier = new Map<string, string[]>();
   for (const f of before.fields) earlier.set(identity(f), [...(earlier.get(identity(f)) ?? []), f.selector]);
@@ -108,7 +109,8 @@ export function comparePages(before: FieldsDump, after: FieldsDump): { moved: Ma
   const leftOver = new Set([...earlier.values()].flat());
   const kindOf = new Map(before.fields.map((f) => [f.selector, f.kind]));
   for (const f of unmatched) if (!(leftOver.has(f.selector) && kindOf.get(f.selector) === f.kind)) fresh.push(f);
-  return { moved, fresh };
+  const now = new Set(after.fields.map((f) => f.selector));
+  return { moved, fresh, gone: [...leftOver].filter((s) => !now.has(s)) };
 }
 
 /** A report for a job whose form could not be opened or filled at all. */

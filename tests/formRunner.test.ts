@@ -4,7 +4,7 @@ import { isFormWrite } from "../src/browser/cdp.js";
 import { closestOptions, pickOption, sameItem } from "../src/browser/dropdowns.js";
 import { rightAlready, tookChoice } from "../src/browser/fill.js";
 import { askAgain } from "../src/run/pipeline.js";
-import { boxesToEmpty, openReviews } from "../src/browser/formRunner.js";
+import { boxesToEmpty, followPage, openReviews } from "../src/browser/formRunner.js";
 import { showsPicked } from "../src/util/dates.js";
 import { comparePages, fieldsBlamed, showsPlanned, isClean, isReady, pickNext, pickSubmit, notOnScreen, showsAnother, splitFailures } from "../src/browser/report.js";
 import type { FieldsDump, PlannedField } from "../src/forms/fields.js";
@@ -166,11 +166,18 @@ describe("a page read again after it was filled", () => {
   it("does not take a control that only changed its words for a new one", () => {
     const before = page([f("#resume", "Resume/CV ATTACH RESUME/CV", "file"), f("input.code", "phone number code", "combobox", "aB3xZ")]);
     const after = page([f("#resume", "Resume/CV RESUME.PDF Success!", "file"), f("input.code", "phone number code", "combobox", "Qr9Lm")]);
-    expect(comparePages(before, after)).toEqual({ moved: new Map(), fresh: [] });
+    expect(comparePages(before, after)).toEqual({ moved: new Map(), fresh: [], gone: [] });
+  });
+  it("names a control the page took away once another was answered", () => {
+    const before = page([f("#region", "First office region", "combobox"), f("#southeast", "Preferred office in the Southeast Region", "combobox"), f("#name", "Name", "text")]);
+    const after = page([f("#region", "First office region", "combobox"), f("#midwest", "Preferred office in the Midwest Region", "combobox"), f("#name", "Name", "text")]);
+    const { fresh, gone } = comparePages(before, after);
+    expect(fresh.map((x) => x.selector)).toEqual(["#midwest"]);
+    expect(gone).toEqual(["#southeast"]);
   });
   it("sees nothing when nothing changed", () => {
     const same = page([f("#a", "A"), f("#b", "B")]);
-    expect(comparePages(same, same)).toEqual({ moved: new Map(), fresh: [] });
+    expect(comparePages(same, same)).toEqual({ moved: new Map(), fresh: [], gone: [] });
   });
 });
 
@@ -355,5 +362,19 @@ describe("openReviews", () => {
     expect(openReviews(plan, [""], [])).toEqual([review]);
     expect(openReviews(plan, ["University of Alberta"], [{ selector: "#school" }])).toEqual([review]);
     expect(openReviews({ fields: [{ ...school, action: "review", value: null }], reviews: [review] }, ["University of Alberta"], [])).toEqual([review]);
+  });
+});
+
+describe("the plan follows the page", () => {
+  const field = (selector: string, kind: PlannedField["kind"] = "text") => ({ id: selector, widget: "", selector, kind, name: "", label: selector, hint: "", placeholder: "", required: false, value: "", options: [], accept: "", maxLength: null, autocomplete: "", buttonGroup: false, section: "" });
+  const planned = (selector: string): PlannedField => ({ id: selector, selector, kind: "text", label: selector, required: false, action: "fill", key: "city", value: "x", optionLabel: null, confidence: 1, note: null });
+  it("finds a moved control under its new selector and forgets one that left the page", () => {
+    const d = { url: "", title: "", context: "", submitSelectors: [], fields: [field("#a"), field("#b"), field("#c")] } as unknown as FieldsDump;
+    const plan = { jobId: "j", url: "", fields: ["#a", "#b", "#c"].map(planned), fills: [{ selector: "#a", kind: "text" as const, value: "x" }, { selector: "#b", kind: "text" as const, value: "y" }], uploads: [], drafts: [], reviews: [], submitSelectors: [], jevCostUsd: 0 };
+    const left = followPage(d, plan, [{ selector: "#b", why: "did not land" }, { selector: "#c", why: "did not land" }], new Map([["#a", "#a2"]]), new Set(["#b"]));
+    expect(d.fields.map((f) => f.selector)).toEqual(["#a2", "#c"]);
+    expect(plan.fields.map((f) => f.selector)).toEqual(["#a2", "#c"]);
+    expect(plan.fills.map((f) => f.selector)).toEqual(["#a2"]);
+    expect(left).toEqual([{ selector: "#c", why: "did not land" }]);
   });
 });

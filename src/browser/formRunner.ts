@@ -256,11 +256,14 @@ async function followUp(page: Page, jev: JevClient, profile: Profile, job: Job, 
   let out = failed;
   for (let round = 0; round < FORM.followUpRounds; round++) {
     const now = await dump(page);
-    const { moved, fresh } = comparePages(d, now);
-    if (moved.size) {
-      const to = (selector: string) => moved.get(selector) ?? selector;
-      for (const list of [d.fields, plan.fields, plan.fills, plan.drafts, plan.reviews, plan.uploads, out]) for (const f of list) f.selector = to(f.selector);
-    }
+    const { moved, fresh, gone } = comparePages(d, now);
+    // A question the page took away once another was answered (a region's offices, when the region
+    // changed) is no longer on the form. Only a few at once, and never a file box: a page drawing
+    // itself again takes everything away, and that page still holds the form.
+    const left = new Set(gone.filter((s) => d.fields.find((f) => f.selector === s)?.kind !== "file"));
+    const dropped = left.size <= FORM.maxSwitchedOff && now.fields.length ? left : new Set<string>();
+    if (dropped.size) trace(`${job.company}: ${dropped.size} field(s) left the page: ${d.fields.filter((f) => dropped.has(f.selector)).map((f) => f.label.slice(0, 30)).join(" | ")}`);
+    out = followPage(d, plan, out, moved, dropped);
     d.submitSelectors = now.submitSelectors;
     plan.submitSelectors = now.submitSelectors;
     if (!fresh.length) break;
@@ -279,6 +282,23 @@ async function followUp(page: Page, jev: JevClient, profile: Profile, job: Job, 
     plan.jevCostUsd += more.jevCostUsd;
   }
   return out;
+}
+
+/**
+ * The dump, the plan and the failures brought in line with the page as it is now, in place: a
+ * control that moved is found under its new selector (`moved`, old to new), and one that left the
+ * page (`dropped`, by its old selector) is in none of them. Returns the failures that are left.
+ */
+export function followPage(d: FieldsDump, plan: FillPlan, failed: Failure[], moved: Map<string, string>, dropped: Set<string>): Failure[] {
+  const follow = <T extends { selector: string }>(list: T[]) =>
+    list.filter((f) => !dropped.has(f.selector)).map((f) => Object.assign(f, { selector: moved.get(f.selector) ?? f.selector }));
+  d.fields = follow(d.fields);
+  plan.fields = follow(plan.fields);
+  plan.fills = follow(plan.fills);
+  plan.drafts = follow(plan.drafts);
+  plan.reviews = follow(plan.reviews);
+  plan.uploads = follow(plan.uploads);
+  return follow(failed);
 }
 
 /**
