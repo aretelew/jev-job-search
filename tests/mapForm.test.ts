@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ProfileSchema, type Profile } from "../src/profile/schema.js";
 import { PROFILE_KEYS, profileFacts, valueFor } from "../src/profile/fieldKeys.js";
-import { alternatesFor, datePart, approvesAgreements, authForCountry, categoryOf, educationDatePlan, employmentDatePlan, fileBoxWants, gateAnswer, hasChoosableOptions, isSlotChoice, planField, questionsFor, sectionOf, valueForJob } from "../src/forms/mapForm.js";
+import { alternatesFor, datePart, genericSourceFor, approvesAgreements, authForCountry, categoryOf, educationDatePlan, employmentDatePlan, fileBoxWants, gateAnswer, hasChoosableOptions, isSlotChoice, planField, questionsFor, sectionOf, valueForJob } from "../src/forms/mapForm.js";
 import { FieldsDump, isApplicationForm, type DumpedField } from "../src/forms/fields.js";
 import type { Job } from "../src/jobs/normalize.js";
 
@@ -420,6 +420,14 @@ describe("a field of study a list knows by another name", () => {
     expect(alternatesFor({ key: "major", kind: "text" }, withAlso)).toEqual({});
     expect(alternatesFor({ key: "school", kind: "combobox" }, withAlso)).toEqual({});
     expect(alternatesFor({ key: "major", kind: "combobox" }, { ...profile, education: [{ ...first, fieldAlso: undefined }] } as typeof profile)).toEqual({});
+  });
+  it("lets a source that names nobody give way to another under a heading, and nothing else", () => {
+    const job = { company: "Acme" } as Parameters<typeof genericSourceFor>[1];
+    expect(genericSourceFor({ key: "how_did_you_hear", kind: "combobox", value: "Other" }, job)).toEqual({ generic: "Acme" });
+    expect(genericSourceFor({ key: "how_did_you_hear", kind: "combobox", value: "Website > Acme Careers Website" }, job)).toEqual({ generic: "Acme" });
+    expect(genericSourceFor({ key: "how_did_you_hear", kind: "combobox", value: "LinkedIn" }, job)).toEqual({});
+    expect(genericSourceFor({ key: "how_did_you_hear", kind: "text", value: "Other" }, job)).toEqual({});
+    expect(genericSourceFor({ key: "major", kind: "combobox", value: "Other" }, job)).toEqual({});
   });
 });
 

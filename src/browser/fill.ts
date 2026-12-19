@@ -10,7 +10,8 @@ import { basedIn, type Profile } from "../profile/schema.js";
 import { sleep, type Page } from "./cdp.js";
 import { pickDate } from "./calendar.js";
 import { showsPicked, showsValue } from "../util/dates.js";
-import { fillDropdown, fillDropdownByClicking, stalePill } from "./dropdowns.js";
+import { fillDropdown, fillDropdownByClicking, stalePill, type Picked } from "./dropdowns.js";
+import { namesNobody } from "../forms/sources.js";
 import { showsEvery, showsPlanned, type Failure, type Fill } from "./report.js";
 import { ticks } from "../forms/fields.js";
 import { controlStates, inTurn, script, shownValues, trace, type Point } from "./session.js";
@@ -86,13 +87,19 @@ export async function applyFills(page: Page, wanted: Fill[], profile: Profile, g
       trace(`dropdown ${f.selector} took ${f.values.length} choice(s) in ${Date.now() - t}ms${why ? `, failed: ${why}` : ""}`);
       continue;
     }
-    let { why, method } = await fillDropdown(page, f.selector, f.value, hints, guide?.prefer(f.selector) === "clicked", f);
-    // A list that has no such choice is offered the other names the profile gives for the same thing, in order.
-    for (const other of why && NO_SUCH_CHOICE.test(why) ? (f.alternates ?? []) : []) {
-      ({ why, method } = await fillDropdown(page, f.selector, other, hints, guide?.prefer(f.selector) === "clicked", f));
+    const byClicking = guide?.prefer(f.selector) === "clicked";
+    const seen: Picked = {};
+    let { why, method } = await fillDropdown(page, f.selector, f.value, hints, byClicking, seen);
+    // A list that has no such choice is offered the other names the profile gives for the same thing, in order. A
+    // choice that names nobody which turned out to be a heading ("Other") is first answered with one under it that
+    // names nobody too ("Other > Internet search").
+    const under = f.generic === undefined ? null : namesNobodyUnder(seen.offered, f.generic);
+    for (const other of why && NO_SUCH_CHOICE.test(why) ? [...(under ? [under] : []), ...(f.alternates ?? [])] : []) {
+      ({ why, method } = await fillDropdown(page, f.selector, other, hints, byClicking, seen));
       trace(`dropdown ${f.selector} tried "${other}" instead${why ? `: ${why}` : ""}`);
       if (!why) break;
     }
+    if (seen.picked) f.picked = seen.picked;
     if (why) failed.push({ selector: f.selector, why });
     else how.set(f.selector, method);
     await page.writesSettled(BROWSER.saveMs);
@@ -151,6 +158,12 @@ export async function applyFills(page: Page, wanted: Fill[], profile: Profile, g
     else guide?.landed(f.selector, TYPED_KINDS.has(f.kind) ? "typed" : "clicked");
   }
   return failed;
+}
+
+/** The first choice under a heading that names nobody, as a path ("Other > Internet search"). */
+function namesNobodyUnder(offered: Picked["offered"], employer: string): string | null {
+  const choice = offered?.under.find((o) => namesNobody(o, employer));
+  return offered && choice ? `${offered.heading} > ${choice}` : null;
 }
 
 /** A list that does not have the value: no option matches it, or the heading it led to opens a list without it. Then the value's other wordings are tried. */

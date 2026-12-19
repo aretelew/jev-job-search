@@ -23,6 +23,7 @@ import { ticks, type DumpedField, type FieldsDump, type FillPlan, type PlannedFi
 import { documentPolicy, documentsFor, tailorJob } from "../documents/tailor.js";
 import { loadQueue } from "../jobs/queue.js";
 import { planLocations } from "./locations.js";
+import { namesNobody, sourceWords } from "./sources.js";
 import { capOf, capTicks } from "./groups.js";
 import { salaryRule } from "../profile/pay.js";
 
@@ -260,8 +261,6 @@ export function agreementHold(f: Gated, value: string, profile: Profile, job: Jo
 
 /** A question about how the candidate came to the job. */
 const SOURCE_Q = /how did you (?:first )?(?:hear|learn|find out|find|come across|discover)|where did you (?:first )?(?:hear|learn|find|see|come across)|\b(?:referral|recruiting|recruitment|applicant|candidate|job|application|lead) source\b|^\s*source\b/i;
-/** A source that names nobody: a posting online, the employer's own site, or other. Matched on lower-case words, the employer's name read as "company". */
-const GENERIC_SOURCE = /^(?:other(?: source)?|online|internet|web|website|search engine|(?:online|internet) (?:search|posting|listing|ad|advertisement)s?|(?:(?:online|internet) )?job (?:board|posting|post|site|listing|ad|advertisement|search)(?: engine| website| site)?s?|(?:company|corporate|employer)(?: s)? (?:web ?site|careers?(?: web ?site| site| page| portal)?)|careers? (?:web ?site|site|page|portal)|company)$/;
 
 /**
  * What the person said themselves to a question like this one: their standing answers, which for a run
@@ -269,15 +268,11 @@ const GENERIC_SOURCE = /^(?:other(?: source)?|online|internet|web|website|search
  */
 const saidAbout = (profile: Profile, about: (question: string) => boolean): string[] => profile.answers.filter((a) => about(a.question)).map((a) => a.answer);
 
-const sourceWords = (s: string) => s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
-/** True for a source that names nobody (GENERIC_SOURCE), the employer's own name read as "company". */
-const isGenericSource = (s: string, job: Job) => {
-  const w = sourceWords(s);
-  const company = sourceWords(job.company);
-  return GENERIC_SOURCE.test(company ? w.replace(company, "company").trim() : w);
-};
-/** The sources the person named in their standing answers, in order. A short answer is a name ("LinkedIn"); a longer one is a rule for the writer. */
-const namedSources = (profile: Profile) => saidAbout(profile, (q) => SOURCE_Q.test(q)).filter((a) => a.trim().split(/\s+/).length <= FORM.maxSourceWords);
+/** True for a source that names nobody, the employer's own name read as "company". */
+const isGenericSource = (s: string, job: Job) => namesNobody(s, job.company);
+/** The sources the person named in their standing answers, in order. A short answer is a name ("LinkedIn"), and so is a path of short steps ("Website > Acme Careers Website"); a longer one is a rule for the writer. */
+const namedSources = (profile: Profile) =>
+  saidAbout(profile, (q) => SOURCE_Q.test(q)).filter((a) => a.split(CHOICE_PATH).every((step) => step.trim().split(/\s+/).length <= FORM.maxSourceWords));
 /** True when a list's wording names this source: the same words, or the same words and more ("Linkedin Jobs" for "LinkedIn"). */
 const namesSource = (listed: string, source: string) => {
   const l = sourceWords(listed);
@@ -600,6 +595,17 @@ export function alternatesFor(p: Pick<PlannedField, "key" | "kind"> & { value?: 
   return also.length ? { alternates: also } : {};
 }
 
+/**
+ * A planned answer to "how did you hear about us" that names nobody ("Other") may meet a list that
+ * files it as a heading, with no "Other" under it. Then another choice that names nobody will do as
+ * well ("Other > Internet search"), and the filler is given the employer's name to tell which.
+ */
+export function genericSourceFor(p: Pick<PlannedField, "key" | "kind"> & { value?: string | null }, job: Job): { generic?: string } {
+  if (p.kind !== "combobox" || p.key !== "how_did_you_hear" || !p.value) return {};
+  const steps = p.value.split(CHOICE_PATH);
+  return namesNobody(steps[steps.length - 1] ?? "", job.company) ? { generic: job.company } : {};
+}
+
 let plans: KeyedCache<FillPlan> | null = null;
 
 /**
@@ -722,7 +728,7 @@ async function mapFormFresh(jev: JevClient, profile: Profile, job: Job, dump: Fi
     fills: ordered
       .filter((p) => p.action === "fill" && p.value !== null)
       // A list may know the field of study by another name. The profile says which names are the same field.
-      .map((p) => ({ selector: p.selector, kind: p.kind, value: p.value as string, ...alternatesFor(p, profile), ...(p.values ? { values: p.values } : {}) })),
+      .map((p) => ({ selector: p.selector, kind: p.kind, value: p.value as string, ...alternatesFor(p, profile), ...(p.values ? { values: p.values } : {}), ...genericSourceFor(p, job) })),
     uploads: ordered.filter((p) => p.action === "upload").map((p) => ({ selector: p.selector, path: p.value as string })),
     drafts: ordered.filter((p) => p.action === "draft").map((p) => {
       const f = dump.fields.find((x) => x.id === p.id) as DumpedField;

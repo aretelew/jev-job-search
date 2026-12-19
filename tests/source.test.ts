@@ -79,6 +79,10 @@ describe("how the candidate heard about the job", () => {
     const forSignet: Profile = { ...fallback, answers: [...fallback.answers, { question: "How Did You Hear About Us?", answer: "Job Boards > Indeed" }] };
     expect(sourcePlan(signet, forSignet, job)).toMatchObject({ value: "Job Boards > Indeed", note: "the source the person named" });
     expect(sourcePlan(motorola, forSignet, job)).toMatchObject({ value: "Job Board/Website > Other" });
+    // Each step of a path is a name of its own: a long one (T-Mobile's careers site, under its Website heading) is still a name.
+    const tmobile = list(["Ad", "Direct Source", "Employee Referral", "Job Fair or Event", "Other", "Social Media", "Website"]);
+    const forTmobile: Profile = { ...fallback, answers: [...fallback.answers, { question: "How did you hear about us?", answer: "Website > Acme Careers Website" }] };
+    expect(sourcePlan(tmobile, forTmobile, job)).toMatchObject({ value: "Website > Acme Careers Website", note: "the source the person named" });
     // Nothing generic and nothing named: JEV and the writer, and the person, as before.
     expect(sourcePlan(list(["Referral", "Career Fair"]), online, job)).toBeNull();
     expect(sourcePlan({ ...motorola, kind: "text" }, fallback, job)).toBeNull();

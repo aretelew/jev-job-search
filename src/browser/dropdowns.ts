@@ -230,7 +230,11 @@ export async function fillDropdown(page: Page, selector: string, value: string, 
 }
 
 /** Where a dropdown fill says which option it took for the value. */
-export type Picked = { picked?: string | undefined };
+export type Picked = {
+  picked?: string | undefined;
+  /** A heading whose list did not have the wanted choice: its path ("Other") and the choices it offered. */
+  offered?: { heading: string; under: string[] } | undefined;
+};
 
 export function fillDropdownByClicking(page: Page, selector: string, value: string, hints: string[], out?: Picked): Promise<string | null> {
   return inTurn(() => clickAndPick(page, selector, value, hints, out));
@@ -313,7 +317,8 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
   const items = whole.split(/\s*,\s*/).filter(Boolean);
   if (items.length > 2 && (await page.awj<boolean>("searchesOnEnter", selector).catch(() => false))) return pickMany(page, selector, items, out);
   // "Heading > Choice" names a choice in the list a heading opens. The first step is picked here, the rest under it.
-  const [value = whole, ...deeper] = whole.split(CHOICE_PATH);
+  const [value = whole, ...rest] = whole.split(CHOICE_PATH);
+  let deeper = rest;
   /** What the box held before anything was clicked. */
   const before = (await shownValues(page, [selector]).catch(() => [] as string[]))[0] ?? "";
   if (!(await openDropdown(page, selector))) return "control not found";
@@ -324,6 +329,13 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
     opts = await waitOptions(page, selector, false);
   }
   let choice = pickOption(opts, value, hints);
+  const leaf = deeper[deeper.length - 1];
+  if (!choice && leaf) {
+    // A list that reopens where it was last left (Workday's, under a heading pressed before) shows the choices
+    // under that heading. The path's last step is taken there.
+    choice = pickOption(opts, leaf, hints);
+    if (choice) deeper = [];
+  }
   if (!choice) {
     // Search-as-you-type lists. A place is searched by its city; anything else by the full value, then its first word.
     const head = value.split(",")[0]?.trim() ?? "";
@@ -389,6 +401,7 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
   }
   // A choice that is a heading opens the list under it (Workday's "How did you hear about us?"). The pick is made
   // there when the wanted value, or the one thing on offer, is in it. Anything else is left for the person, with what was offered.
+  const path = [choice];
   for (let level = 0; !shown && level < FORM.maxListLevels; level++) {
     let under = await waitOptions(page, selector, false);
     if (!under.length || under.join("|") === opts.join("|")) break;
@@ -400,6 +413,7 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
     if (!next) {
       await sketch(page, selector);
       await closeDropdown(page);
+      if (out) out.offered = { heading: path.join(" > "), under };
       return `"${choice}" opens a list of its own${named ? `, and "${named}" is not in it` : ""}. The answer is one of these, written as "${choice} > the one": ${under.slice(0, FORM.maxListed).join(" | ")}`;
     }
     // The option itself is pressed where the list allows it; a click at a point can land on the row beside it in a list that scrolls.
@@ -411,6 +425,7 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
     await sleep(BROWSER.pollMs * 2);
     opts = under;
     choice = next;
+    path.push(next);
     shown = (await shownValues(page, [selector]))[0] ?? "";
   }
   if (await page.awj<boolean>("searchesOnEnter", selector)) {
