@@ -269,9 +269,10 @@ export const FIT_WEIGHTS = {
   interviewPractical: 0.05,
 } as const;
 
+/** A posting in Canada ranks with one in the United States: neither country is preferred over the other. */
 export const LOCATION_MULTIPLIER = {
-  vancouver: 1.0,
-  canada: 0.92,
+  vancouver: 0.75,
+  canada: 0.75,
   remote: 0.9,
   us: 0.75,
   international: 0.6,

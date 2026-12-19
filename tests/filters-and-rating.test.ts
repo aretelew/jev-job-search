@@ -183,11 +183,11 @@ describe("scoreFromAnswers", () => {
     expect(fit.score).toBeGreaterThan(DISCOVER.applyThreshold);
     expect(fit.locationTier).toBe("canada");
   });
-  it("ranks Vancouver above the same job in the US, and fresh above stale", () => {
+  it("ranks a job in Vancouver with the same job in the US, and fresh above stale", () => {
     const van = scoreFromAnswers(job({ locations: ["Vancouver, BC"] }), answers(), now).score;
     const us = scoreFromAnswers(job({ locations: ["Austin, TX"] }), answers({ work_auth: { choice: "us_sponsors" } }), now).score;
     const stale = scoreFromAnswers(job({ locations: ["Vancouver, BC"], postedAt: "2026-09-19" }), answers(), now).score;
-    expect(van).toBeGreaterThan(us);
+    expect(van).toBe(us);
     expect(van).toBeGreaterThan(stale);
   });
   it("skips on the hard rules regardless of score", () => {
