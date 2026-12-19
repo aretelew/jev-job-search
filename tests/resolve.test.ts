@@ -35,6 +35,7 @@ describe("the writer's prompt", () => {
     expect(context.candidate.workAuthorization.authorizedCountries).toEqual(["Canada"]);
     expect(Object.keys(context.bank)).toContain("why_company");
     expect(system).toContain("Truth comes first.");
+    expect(system).toContain("A cover letter in already_filled was written for this job");
     expect(system).toContain(profile.facts[0] as string);
     expect(buildSystem(profile)).toBe(system);
   });
