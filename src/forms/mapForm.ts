@@ -324,6 +324,11 @@ export function sourceHold(f: Gated, value: string, profile: Profile, job: Job):
   return named.length ? `"${value.slice(0, 40)}" names a source the profile does not give. Only an online posting, the employer's site or other is known; set preferences.howDidYouHear if it was somewhere else` : null;
 }
 
+/** A question about the education already finished ("the highest level you have completed", "highest degree attained"). */
+const COMPLETED_Q = /\b(?:completed|attained|earned|obtained|achieved|finished)\b/i;
+/** A question that takes a degree still under way as well. */
+const IN_PROGRESS_TOO = /in progress|pursuing|current(?:ly)?|expected|or will/i;
+
 /** A question about a clearance the candidate holds now: whether, which agency, what level. Not one about being willing or able to obtain one. */
 const heldClearanceQ = (text: string) => /\bclearance\b/i.test(text) && !/\bobtain|\bwilling|\bable to|\beligib|\bability to|\bqualify for/i.test(text);
 /** An answer that claims nothing: no, none, not applicable. */
@@ -802,6 +807,10 @@ export function planField(f: DumpedField, answer: Answer | undefined, profile: P
 
   // A box that asks for first and last name takes both, whichever name JEV took it for.
   const key = (a.choice === "first_name" || a.choice === "preferred_name") && BOTH_NAMES.test(f.label) ? "full_name" : a.choice;
+  // The profile's degree answers "completed or in progress". A question about what was completed is not answered with one still under way.
+  if (key === "education_level" && COMPLETED_Q.test(f.label) && !IN_PROGRESS_TOO.test(f.label) && profile.education[0]?.status === "in_progress") {
+    return { ...base, action: "review", key: "unknown", value: null, confidence: a.confidence, note: "asks for the education completed, and the degree is still in progress" };
+  }
   // Keys that would put the same text in the box are one answer, so their probabilities add up:
   // "country", "citizenship" and "work authorization country" all say Canada.
   const confidence = agreedConfidence(a, profile, job);

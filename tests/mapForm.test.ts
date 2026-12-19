@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ProfileSchema } from "../src/profile/schema.js";
+import { ProfileSchema, type Profile } from "../src/profile/schema.js";
 import { PROFILE_KEYS, profileFacts, valueFor } from "../src/profile/fieldKeys.js";
 import { alternatesFor, datePart, approvesAgreements, authForCountry, categoryOf, educationDatePlan, employmentDatePlan, fileBoxWants, gateAnswer, hasChoosableOptions, isSlotChoice, planField, questionsFor, sectionOf, valueForJob } from "../src/forms/mapForm.js";
 import { FieldsDump, isApplicationForm, type DumpedField } from "../src/forms/fields.js";
@@ -560,5 +560,24 @@ describe("current and most recent employer", () => {
     const above = [field({ id: "c", label: "Company name" }), field({ id: "t", label: "Title" })];
     expect(employmentDatePlan(field({ kind: "text", label: "Start date year" }), above, withClub)).toMatchObject({ action: "fill", value: "2026" });
     expect(employmentDatePlan(field({ kind: "checkbox", label: "Current role" }), above, withClub)).toMatchObject({ action: "skip" });
+  });
+});
+
+describe("the highest education completed", () => {
+  const j = job(["Seattle, WA"]);
+  const level = (label: string) => field({ kind: "combobox", label, required: true });
+  const asKey = { type: "choice", choice: "education_level", confidence: 0.95, probabilities: { education_level: 0.95 } } as never;
+
+  it("never answers with a degree still in progress", () => {
+    // Cisco's wording; the example candidate's degree is in progress.
+    expect(planField(level("What is the highest level of education you have completed?*"), asKey, profile, j)).toMatchObject({ action: "review", value: null });
+    expect(planField(level("Highest degree attained"), asKey, profile, j)).toMatchObject({ action: "review" });
+  });
+
+  it("answers with it when the question takes one in progress, or the degree is done", () => {
+    expect(planField(level("Highest level of education (completed or in progress)"), asKey, profile, j)).toMatchObject({ action: "fill", value: profile.education[0]?.degree });
+    expect(planField(level("Education level"), asKey, profile, j)).toMatchObject({ action: "fill" });
+    const done: Profile = { ...profile, education: profile.education.map((e) => ({ ...e, status: "completed" as const })) };
+    expect(planField(level("What is the highest level of education you have completed?"), asKey, done, j)).toMatchObject({ action: "fill" });
   });
 });
