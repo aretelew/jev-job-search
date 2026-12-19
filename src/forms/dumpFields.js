@@ -6,6 +6,14 @@
   const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "search", "password"]);
   // Long enough for a question that follows a paragraph of legal text: the question is usually at the end.
   const LABEL_MAX = 700;
+  // A label longer than that keeps its end, where the question is (an export compliance notice asks it after several
+  // paragraphs), and as much of its start as fits before it. The middle is what goes.
+  const LABEL_END = 320;
+  const clip = (s) => {
+    if (s.length <= LABEL_MAX) return s;
+    const end = s.slice(-LABEL_END).replace(/^\S*\s/, "");
+    return `${s.slice(0, LABEL_MAX - end.length - 3).trimEnd()} … ${end}`;
+  };
   // Every radio already read as one of a group's options.
   const seenRadio = new Set();
   const fields = [];
@@ -135,7 +143,7 @@
   const cleanLabel = (el, label) => {
     const stripped = label.replace(/^(select\.\.\.|select an option|select|search|textbox)\s+/i, "").trim();
     if (stripped && !GENERIC.test(stripped)) return stripped;
-    return questionFor(el).replace(/\s*[*✱]\s*$/, "").slice(0, LABEL_MAX) || ownName(el) || label;
+    return clip(questionFor(el).replace(/\s*[*✱]\s*$/, "")) || ownName(el) || label;
   };
   // A file box is usually labelled by its button ("Attach", "Choose file"). Which file it wants is said by the question above it.
   const FILE_BUTTON = /^(attach|upload|upload file|choose (a )?file|select (a )?file|browse|replace file|drop or select|drag and drop|svgs? not supported|file[-_ ]?input|file$|no file (selected|chosen)|dropbox|google drive|one ?drive|enter manually|from device|my computer)/i;
@@ -156,7 +164,7 @@
   const fileLabel = (el, label) => {
     if (label && !FILE_BUTTON.test(label)) return label;
     const said = fileQuestion(el) || ownName(el) || (el.name || el.id || "").replace(/[-_]+/g, " ");
-    return said && !FILE_BUTTON.test(said) ? `${said.replace(/\s*[*✱]\s*$/, "")} (${label || "file"})`.slice(0, LABEL_MAX) : label;
+    return said && !FILE_BUTTON.test(said) ? clip(`${said.replace(/\s*[*✱]\s*$/, "")} (${label || "file"})`) : label;
   };
   // The heading of the box a control sits in: the form's own label for the question, when the control itself carries no id for it.
   const fieldHeading = (el) => {
@@ -178,7 +186,7 @@
       // so it must never be used: that would tick the wrong box.
       const next = el.nextElementSibling;
       const after = next && !next.matches("input, select, textarea") ? text(next) : (el.nextSibling && el.nextSibling.nodeType === 3 ? el.nextSibling.textContent.trim() : "");
-      return (after || el.value || el.id || "").replace(/\s*[*✱]\s*$/, "").slice(0, LABEL_MAX);
+      return clip((after || el.value || el.id || "").replace(/\s*[*✱]\s*$/, ""));
     }
     if (!bits.join("").trim()) { const h = fieldHeading(el); if (h) bits.push(text(h)); }
     if (!bits.join("").trim()) bits.push(questionFor(el));
@@ -191,7 +199,7 @@
         cur = cur.parentElement; depth++;
       }
     }
-    return [...new Set(bits.map((b) => b.replace(/\s*[*✱]\s*$/, "").replace(/\s*[*✱]\s+/g, " ").trim()).filter(Boolean))].join(" ").slice(0, LABEL_MAX);
+    return clip([...new Set(bits.map((b) => b.replace(/\s*[*✱]\s*$/, "").replace(/\s*[*✱]\s+/g, " ").trim()).filter(Boolean))].join(" "));
   };
   // The question a checkbox or radio belongs to: the nearest label or legend above it that is not an option's own label.
   const groupQuestionFor = (el) => {
@@ -205,7 +213,7 @@
       // A container that holds a whole form section is too wide to say which question this option answers.
       if (cur.querySelectorAll("input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea").length > 1) break;
       const before = [...cur.querySelectorAll("legend, label, [class*=question-title i]")].filter((l) => !isOptionLabel(l) && text(l) && (l.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
-      if (before.length) return text(before[before.length - 1]).replace(/\s*[*✱]\s*$/, "").slice(0, LABEL_MAX);
+      if (before.length) return clip(text(before[before.length - 1]).replace(/\s*[*✱]\s*$/, ""));
     }
     return "";
   };
@@ -385,7 +393,7 @@
       }
       const al = (el.getAttribute("aria-label") || "").trim();
       if (!named && al) named = own && al.endsWith(own) ? al.slice(0, -own.length).trim() : al;
-      f.label = (named || f.label).slice(0, LABEL_MAX);
+      f.label = clip(named || f.label);
       f.value = shownNow;
       f.required = f.required || isRequired(el, f.label);
     }
@@ -407,7 +415,7 @@
       const fs = el.closest("fieldset, [role=radiogroup]");
       const named = fs && fs.getAttribute("aria-labelledby") ? fs.getAttribute("aria-labelledby").split(/\s+/).map((id) => text(byId(fs, id))).filter(Boolean).join(" ") : "";
       if (fs && fs.querySelector("legend")) f.label = text(fs.querySelector("legend")) || f.label;
-      else if (named) f.label = named.slice(0, LABEL_MAX);
+      else if (named) f.label = clip(named);
       else if (!f.label || f.options.some((o) => o.label === f.label)) {
         let cur = el.parentElement, depth = 0;
         while (cur && depth < 5) { const l = cur.querySelector("legend, label, [class*=label i], h2, h3, h4"); if (l && text(l) && !f.options.some((o) => o.label === text(l))) { f.label = text(l); break; } cur = cur.parentElement; depth++; }
