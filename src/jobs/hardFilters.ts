@@ -50,6 +50,54 @@ export function countryOfLocations(locations: string[]): "Canada" | "United Stat
   return null;
 }
 
+/** Countries outside North America that postings often name. "One Canada Square, London (UK)" is in the United Kingdom, not Canada. */
+const OTHER_COUNTRY = /\b(UK|United Kingdom|England|Scotland|Ireland|Germany|France|Netherlands|Spain|Portugal|Italy|Poland|Switzerland|Sweden|India|China|Japan|Singapore|Australia|Brazil|Mexico|Israel)\b/gi;
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A country as the patterns here name it: "USA" and "U.S." are the United States. Any other name is kept as written. */
+function countryName(name: string): string {
+  const trimmed = name.trim();
+  if (/^(united states( of america)?|u\.?s\.?a?\.?)$/i.test(trimmed)) return "United States";
+  if (/^canada$/i.test(trimmed)) return "Canada";
+  return trimmed;
+}
+
+/**
+ * The countries one location names: Canada and the United States by their places, any other
+ * country by its name. A Workday site in another country names a country no pattern here reads,
+ * so it is given as ELSEWHERE, which no person excludes.
+ */
+function countriesNamed(location: string, names: string[]): string[] {
+  const text = readable([location]);
+  if (text === ELSEWHERE) return [ELSEWHERE];
+  const named = new Set<string>();
+  if (CA_PROVINCE.test(text) || /\bCAN\b/.test(text)) named.add("Canada");
+  if (US_STATE.test(text) || US_CITY.test(text)) named.add("United States");
+  for (const [country] of text.matchAll(OTHER_COUNTRY)) named.add(country);
+  for (const name of names) if (new RegExp(`\\b${escapeRe(name)}\\b`, "i").test(text)) named.add(name);
+  return [...named];
+}
+
+/**
+ * Why a posting is skipped when every place it lists is in a country the person will not work in
+ * (`preferences.excludedCountries`): "Toronto, ON" and "Remote, Canada" are in Canada. A posting
+ * that also lists a place elsewhere, or a place no pattern here puts in a country ("Remote"), is
+ * kept, so the employer's own country never matters, only where the work is.
+ */
+export function excludedCountryReason(locations: string[], excluded: string[]): string | null {
+  const names = excluded.map(countryName);
+  const isExcluded = (country: string) => names.some((n) => n.toLowerCase() === country.toLowerCase());
+  if (!names.length || !locations.length) return null;
+  let found: string | null = null;
+  for (const location of locations) {
+    const named = countriesNamed(location, names);
+    if (!named.length || !named.every(isExcluded)) return null;
+    found ??= named[0] ?? null;
+  }
+  return found ? `located in ${found}, where you will not work` : null;
+}
+
 const INTERN_TITLE = /\b(intern|interns|internship|internships|co-?op|work term|placement|werkstudent|praktikum|apprentice|apprenticeship)\b/i;
 const NEW_GRAD_TITLE = /\b(new grad|new grads|new graduate|new graduates|recent grad|recent graduate|university grad|university graduate|entry[- ]level|early[- ]career)\b/i;
 

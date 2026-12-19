@@ -9,7 +9,7 @@ import { DISCOVER, PATHS, CACHE } from "./config.js";
 import { JevClient } from "./jev/client.js";
 import { describe } from "./jobs/describe.js";
 import { capabilityFor } from "./accounts/capability.js";
-import { levelReason, preFilter } from "./jobs/hardFilters.js";
+import { excludedCountryReason, levelReason, preFilter } from "./jobs/hardFilters.js";
 import { isWalled, learnedWalledHosts } from "./jobs/walled.js";
 import { dedupe, type Job } from "./jobs/normalize.js";
 import { decidedBySearch, entryFor, KEPT_ON_REDISCOVERY, loadQueue, mutateQueue, sortEntries, type QueueEntry, type QueueFile, type QueueStatus } from "./jobs/queue.js";
@@ -186,6 +186,7 @@ export async function discover(profile: Profile, jev: JevClient, opts: DiscoverO
   const all = await collectJobs({ ...opts, years });
   const learned = learnedWalledHosts();
   const us = usStatus(profile);
+  const excluded = profile.preferences.excludedCountries ?? [];
   const collected = all.length;
   log(`[discover] ${collected} unique postings`);
 
@@ -196,7 +197,7 @@ export async function discover(profile: Profile, jev: JevClient, opts: DiscoverO
   // An account board counts when the person has an account there or allowed one, even if today's limit of new accounts is used up.
   const withAccount = (url: string) => (capabilityFor(url)?.verdict ?? "no") !== "no";
   for (const job of all) {
-    const reason = preFilter(job, now, (url) => isWalled(url, learned), us, opts.maxAgeDays, withAccount) ?? levelReason(job, profile.preferences.levels);
+    const reason = preFilter(job, now, (url) => isWalled(url, learned), us, opts.maxAgeDays, withAccount) ?? excludedCountryReason(job.locations, excluded) ?? levelReason(job, profile.preferences.levels);
     if (reason) decided.push({ job, fit: null, reason });
     else kept.push(job);
   }

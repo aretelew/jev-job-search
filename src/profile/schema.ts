@@ -158,6 +158,12 @@ export const ProfileSchema = z.object({
     /** Mandatory search conditions; ambiguous matches stay out of the application queue. */
     searchRequirements: z.string().optional(),
     /**
+     * Countries the candidate will not work in, whatever the employer offers. A job is skipped
+     * before rating when every place it lists is in one of them; an employer based there with a
+     * job somewhere else is kept.
+     */
+    excludedCountries: z.array(z.string()).optional(),
+    /**
      * The kinds of role the candidate is looking for. Left out, both. A job of a kind left out is
      * skipped: before rating when its title or the list it came from says so, and by the rating
      * when JEV reads it as that kind.
@@ -240,7 +246,7 @@ export function sponsorshipLater(profile: Pick<Profile, "workAuthorization">): s
  * conditions only decide what the tool does, never what a form is told.
  */
 export function candidatePreferences(profile: Pick<Profile, "preferences">) {
-  const { approvedAgreements: _approved, acceptedAgreements: _kinds, reviewAgreements: _review, searchRequirements: _search, levels: _levels, internshipYear: _year, ...rest } = profile.preferences;
+  const { approvedAgreements: _approved, acceptedAgreements: _kinds, reviewAgreements: _review, searchRequirements: _search, excludedCountries: _excluded, levels: _levels, internshipYear: _year, ...rest } = profile.preferences;
   return rest;
 }
 

@@ -31,6 +31,10 @@ If `data/profile.json` does not exist, this is a first run: use the
      their own words ("Only summer internships in the United States").
      A job that clearly contradicts them is skipped. Missing detail in a
      posting does not count against it.
+   - `excludedCountries`: countries the person will not work in, whatever
+     the employer offers (`["Canada"]`). A job is skipped before rating when
+     every place it lists is in one of them. An employer based there with a
+     job somewhere else is kept, and so is a job that says only "Remote".
    - `levels`: the kinds of role the person wants, `["internship"]`,
      `["new_grad"]` or both. Left out, both. A job of a kind left out is
      skipped: before rating when its title says so or it came only from a

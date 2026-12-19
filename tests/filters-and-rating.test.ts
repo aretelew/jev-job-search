@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { DISCOVER } from "../src/config.js";
 import { isEarlyCareerTitle } from "../src/discover.js";
-import { countryOfLocations, levelReason, locationTier, preFilter } from "../src/jobs/hardFilters.js";
+import { countryOfLocations, excludedCountryReason, levelReason, locationTier, preFilter } from "../src/jobs/hardFilters.js";
 import type { Job } from "../src/jobs/normalize.js";
 import { FIT_QUESTIONS, fitQuestions, ratingContext, scoreFromAnswers } from "../src/jobs/rate.js";
 import { ProfileSchema, usStatus } from "../src/profile/schema.js";
@@ -48,6 +48,38 @@ describe("countryOfLocations", () => {
     expect(countryOfLocations(["DE-BW-STUTENSEE"])).toBeNull();
     expect(countryOfLocations(["US-NY-New York"])).toBe("United States");
     expect(countryOfLocations(["CA-ON-Toronto"])).toBe("Canada");
+  });
+});
+
+describe("excludedCountryReason", () => {
+  it.each([
+    [["Toronto, ON"], "Canada"],
+    [["Remote, Canada"], "Canada"],
+    [["Toronto, ON", "Montreal, QC, Canada"], "Canada"],
+    [["CA-ON-Toronto"], "Canada"],
+    [["Bangalore, India"], "India"],
+    [["Toronto, ON", "Berlin, Germany"], "Canada"],
+  ])("skips %j as %s", (locs, country) => {
+    expect(excludedCountryReason(locs, ["canada", "India", "germany"])).toBe(`located in ${country}, where you will not work`);
+  });
+
+  it.each([
+    [["Canada; Santa Clara, CA; United States"]],
+    [["Toronto, ON", "Seattle, WA"]],
+    [["Remote (US or Canada)"]],
+    [["Remote"]],
+    [["Toronto, ON", "Remote"]],
+    [["DE-BW-STUTENSEE"]],
+    [["London, UK"]],
+    [["BBVA, One Canada Square (44th Floor), Canary Wharf London, E14 5AA (UK)"]],
+    [[]],
+  ])("keeps %j: some place is not in an excluded country", (locs) => {
+    expect(excludedCountryReason(locs, ["Canada"])).toBeNull();
+  });
+
+  it("names the United States however it is written, and does nothing with no exclusions", () => {
+    expect(excludedCountryReason(["Austin, TX"], ["USA"])).toMatch(/United States/);
+    expect(excludedCountryReason(["Toronto, ON"], [])).toBeNull();
   });
 });
 

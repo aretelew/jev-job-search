@@ -50,6 +50,7 @@ their status, they should check before applying.
 | The earliest date you can start | `preferences.earliestStart` |
 | How long you can work: term lengths, or "permanent" | `preferences.availability` |
 | The places you want to work, best first | `preferences.preferredLocations` |
+| Any country you will not work in, even for a job you could do there (often none) | `preferences.excludedCountries` |
 | Will you relocate? | `preferences.willingToRelocate` |
 | If a form lets you pick only one office, which cities, best first? (The posting's own city always comes first. A form that takes several gets every city in a country you can work in.) | `preferences.preferredOffices` |
 | Remote work: preferred, open to it, or no | `preferences.remote` |
