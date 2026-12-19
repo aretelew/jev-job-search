@@ -53,6 +53,16 @@ describe("which questions ask for the employer's places", () => {
     expect(Object.keys(placeQuestions(qs, profile))).toEqual(["b0", "b1", "l~o0", "l~o1"]);
     expect(locationQuestions(fields, { ...profile, preferences: { ...profile.preferences, willingToRelocate: "no" } })).toEqual([]);
   });
+  it("leaves a question the person answered to their answer", () => {
+    const region = (n: string, i: number) => list("combobox", ["Midwest", "Northeast", "Southeast"], { id: `r${i}`, selector: `#r${i}`, label: `What is your ${n} office location preference? Please select the US geographic r` });
+    const office = list("combobox", ["GA-Atlanta", "NC-Charlotte"], { id: "o", selector: "#o", label: "What is your preferred office in the Southeast Region?*" });
+    const fields = [region("first", 1), region("second", 2), office];
+    expect(locationQuestions(fields, profile).map((q) => q.fields[0]?.id)).toEqual(["r1", "r2", "o"]);
+    const answered = { ...profile, answers: [...profile.answers, { question: "What is your second office location preference? (US geographic region)", answer: "Southeast" }, { question: "What is your preferred office in the Southeast Region?", answer: "GA-Atlanta" }] };
+    expect(locationQuestions(fields, answered).map((q) => q.fields[0]?.id)).toEqual(["r1"]);
+    // Four shared words are not the same question.
+    expect(locationQuestions(fields, { ...profile, answers: [{ question: "What is your preferred salary?", answer: "Negotiable" }] }).map((q) => q.fields[0]?.id)).toEqual(["r1", "r2", "o"]);
+  });
   it("asks about each option against the countries the profile names, and nothing more about the person", () => {
     const q = placeQuestions(locationQuestions(boxes(["Denver, CO", "Vienna"]), profile), profile).b0 as { criteria: Record<string, string> };
     expect(q.criteria.city).toContain("United States, Austria");

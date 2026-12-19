@@ -59,9 +59,30 @@ const choosable = (f: DumpedField) => (f.kind === "select" || f.kind === "radio"
 /** Options that are all yes or no answer something else: whether the person can come in, not where. */
 const yesNo = (labels: string[]) => labels.every((l) => /^\s*(yes|no)\b/i.test(l));
 
-/** The location questions of a form, for a candidate who will relocate. */
+/** A question's words, lower case, without punctuation or a note in brackets: what two wordings of one question share. */
+const wordsOf = (q: string) => q.replace(/\([^)]*\)/g, " ").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+
+/**
+ * True when the person answered this question themselves, in a standing answer or one saved for
+ * this job: the two open with the same words. Their answer is then the one the form gets, and the
+ * question is asked the usual way, where the standing answers are read.
+ */
+export function answeredByPerson(profile: Pick<Profile, "answers">, question: string): boolean {
+  const asked = wordsOf(question);
+  return profile.answers.some((a) => {
+    const theirs = wordsOf(a.question);
+    const n = Math.min(theirs.length, asked.length);
+    return n >= FORM.answeredQuestionWords && theirs.slice(0, n).join(" ") === asked.slice(0, n).join(" ");
+  });
+}
+
+/** The location questions of a form, for a candidate who will relocate. A question the person answered is left out. */
 export function locationQuestions(fields: DumpedField[], profile: Profile): LocationQuestion[] {
   if (profile.preferences.willingToRelocate !== "yes") return [];
+  return placeQuestionsOf(fields).filter((q) => !answeredByPerson(profile, q.question));
+}
+
+function placeQuestionsOf(fields: DumpedField[]): LocationQuestion[] {
   const out: LocationQuestion[] = [];
   const groups = checkboxGroups(fields);
   const seen = new Set<string>();
