@@ -4,7 +4,7 @@
  * else is opened with a real click, searched by typing, and picked by clicking.
  */
 import { BROWSER, FORM } from "../config.js";
-import type { DumpedField } from "../forms/fields.js";
+import { saysEmpty, type DumpedField } from "../forms/fields.js";
 import { sleep, type Page } from "./cdp.js";
 import { inTurn, norm, shownValues, trace, type Point } from "./session.js";
 import { CHOICE_PATH, showsValue } from "../util/dates.js";
@@ -126,8 +126,12 @@ async function closeDropdown(page: Page): Promise<void> {
   await page.evaluate("window.__awj.blur()");
 }
 
-/** Reads the options of one dropdown that only renders them once opened. */
+/** Reads the options of one dropdown that only renders them once opened, without its own word that it holds none ("No Items."). */
 export async function readOptions(page: Page, selector: string): Promise<string[]> {
+  return (await listedOptions(page, selector)).filter((o) => !saysEmpty(o));
+}
+
+async function listedOptions(page: Page, selector: string): Promise<string[]> {
   const react = () => page.awj<string[] | null>("reactOptions", selector);
   const opts = await react();
   if (opts?.length) return opts;
@@ -287,6 +291,24 @@ async function pickMany(page: Page, selector: string, items: string[], out?: Pic
   return null;
 }
 
+/**
+ * What a search sent with Enter picked by itself: a Workday list takes its one match and closes on it. The
+ * wanted value is kept and returned. Anything else is taken off again, so no choice the tool did not make
+ * stays in the box.
+ */
+async function tookOnEnter(page: Page, selector: string, before: string, value: string): Promise<string | null> {
+  const now = (await shownValues(page, [selector]))[0] ?? "";
+  if (!now || now === before) return null;
+  if (showsValue(value, now)) return now;
+  const stray = await stalePill(page, selector, before ? [before] : []);
+  if (stray.ok) {
+    await page.click(stray.x, stray.y);
+    await sleep(BROWSER.pollMs * 2);
+  }
+  trace(`dropdown ${selector}: Enter picked "${now.slice(0, 40)}" by itself${stray.ok ? ", taken off" : ", and it could not be taken off"}`);
+  return null;
+}
+
 async function clickAndPick(page: Page, selector: string, whole: string, hints: string[], out?: Picked): Promise<string | null> {
   const items = whole.split(/\s*,\s*/).filter(Boolean);
   if (items.length > 2 && (await page.awj<boolean>("searchesOnEnter", selector).catch(() => false))) return pickMany(page, selector, items, out);
@@ -317,6 +339,14 @@ async function clickAndPick(page: Page, selector: string, whole: string, hints: 
       opts = await waitOptions(page, selector, true, (seen) => pickOption(seen, value, hints) !== null);
       choice = pickOption(opts, value, hints);
       if (choice) break;
+      if (await page.awj<boolean>("searchesOnEnter", selector)) {
+        const took = await tookOnEnter(page, selector, before, value);
+        if (took) {
+          await closeDropdown(page);
+          if (out) out.picked = took;
+          return null;
+        }
+      }
       await clearSearch(page, selector);
     }
   }
@@ -407,7 +437,7 @@ export async function candidateOptions(page: Page, selector: string, wanted: str
   const found = new Set(await readOptions(page, selector));
   for (const word of norm(wanted).split(/[^a-z0-9]+/).filter((w) => w.length >= 4)) {
     const more = await page.awj<string[] | null>("reactLoad", selector, word.slice(0, 6)).catch(() => null);
-    for (const o of more ?? []) found.add(o);
+    for (const o of more ?? []) if (!saysEmpty(o)) found.add(o);
   }
   return [...found];
 }

@@ -9,6 +9,11 @@ import { z } from "zod";
 export const FieldKind = z.enum(["text", "email", "tel", "url", "number", "date", "calendar", "textarea", "select", "combobox", "radio", "checkbox", "file"]);
 export type FieldKind = z.infer<typeof FieldKind>;
 
+/** What a list shows in place of options when it has none to show. */
+const EMPTY_LIST = /^(?:no items|no results(?: found)?|no matches(?: found)?|no options|nothing found)\.?$/i;
+/** True for a list's own word that it holds nothing ("No Items."): never a choice, wherever the list was read. */
+export const saysEmpty = (label: string): boolean => EMPTY_LIST.test(label.trim());
+
 export const DumpedField = z.object({
   /** Stable key for this dump: f0, f1, ... */
   id: z.string(),
@@ -26,7 +31,11 @@ export const DumpedField = z.object({
   /** Current value, or the checked option for radios. */
   value: z.string().default(""),
   checked: z.boolean().optional(),
-  options: z.array(z.object({ value: z.string(), label: z.string() })).default([]),
+  // A list's own word that it holds nothing ("No Items." in a Workday search box before anything is searched) is not a choice.
+  options: z
+    .array(z.object({ value: z.string(), label: z.string() }))
+    .default([])
+    .transform((options) => options.filter((o) => !saysEmpty(o.label))),
   accept: z.string().default(""),
   maxLength: z.number().nullable().default(null),
   autocomplete: z.string().default(""),

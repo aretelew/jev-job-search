@@ -442,6 +442,17 @@ async function secondLook(page: Page, jev: JevClient, profile: Profile, job: Job
   return [...failed.filter((f) => !settled.has(f.selector)), ...stillFailed];
 }
 
+/**
+ * The reviews still open once the page was read back. A search box whose list was empty when the page
+ * was read ("No Items." until something is typed) is put down for review, and may then take its value
+ * on the second look, a moment late. A field the page now shows with the very value the plan wanted is
+ * not open any more: handing it on would ask about a list as it was before anything was typed.
+ */
+export function openReviews(plan: Pick<FillPlan, "fields" | "reviews">, shown: string[], failed: { selector: string }[]): FillPlan["reviews"] {
+  const landed = new Set(plan.fields.filter((f, i) => f.action === "fill" && !!f.value && !failed.some((x) => x.selector === f.selector) && showsPlanned(f, shown[i] ?? "")).map((f) => f.selector));
+  return plan.reviews.filter((r) => !landed.has(r.selector));
+}
+
 /** Reads the page back against the plan: what each field shows, what did not land, what is still empty. */
 async function readBack(page: Page, d: FieldsDump, plan: FillPlan, failedRaw: Failure[], uploaded = new Set<string>()): Promise<Pick<FillReport, "url" | "state" | "reason" | "fields" | "drafts" | "reviews" | "failed" | "leftBlank" | "missingRequired">> {
   const shown = await shownValues(page, plan.fields.map((f) => f.selector));
@@ -470,7 +481,7 @@ async function readBack(page: Page, d: FieldsDump, plan: FillPlan, failedRaw: Fa
     reason: null,
     fields,
     drafts: plan.drafts,
-    reviews: plan.reviews,
+    reviews: openReviews(plan, fields.map((f) => f.shown), failed),
     failed: holds.map((f) => ({ ...f, label: labelOf(f.selector) })),
     leftBlank: leftBlank.map((f) => ({ ...f, label: labelOf(f.selector) })),
     missingRequired: emptyRequired(d, plan, fields.map((f) => f.shown), states),
@@ -496,7 +507,9 @@ export async function resolveJob(profile: Profile, entry: QueueEntry | null, job
       if (f && !open.has(selector)) open.set(selector, { selector, kind: f.kind, label: f.label, question: f.kind === "checkbox" || f.kind === "radio" ? f.section : "", hint: f.hint || f.placeholder, required: f.required, maxLength: f.maxLength, options: f.options.map((o) => o.label), why });
     };
     for (const x of plan.drafts) add(x.selector, `needs writing (${x.intent})`);
-    for (const x of plan.reviews) {
+    // What the page shows now settles a review the fill made good on its second look.
+    const before = await shownValues(page, plan.fields.map((f) => f.selector));
+    for (const x of openReviews(plan, before, r.failed)) {
       add(x.selector, x.why);
       // A review can carry options gathered after the dump, on the second look.
       const o = open.get(x.selector);
@@ -504,7 +517,6 @@ export async function resolveJob(profile: Profile, entry: QueueEntry | null, job
     }
     // A file that did not upload is not something Claude can answer; it stays a failure.
     for (const x of [...r.failed, ...(r.leftBlank ?? [])]) if (dumped(x.selector)?.kind !== "file") add(x.selector, x.why);
-    const before = await shownValues(page, plan.fields.map((f) => f.selector));
     const statesBefore = await controlStates(page, plan.fields.map((f) => f.selector));
     for (const f of emptyRequiredFields(d, plan, before, statesBefore)) add(f.selector, "required and still empty");
     // An option is shown with its question, so Claude can see which choice a group already holds.

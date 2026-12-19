@@ -4,7 +4,7 @@ import { isFormWrite } from "../src/browser/cdp.js";
 import { closestOptions, pickOption, sameItem } from "../src/browser/dropdowns.js";
 import { rightAlready, tookChoice } from "../src/browser/fill.js";
 import { askAgain } from "../src/run/pipeline.js";
-import { boxesToEmpty } from "../src/browser/formRunner.js";
+import { boxesToEmpty, openReviews } from "../src/browser/formRunner.js";
 import { showsPicked } from "../src/util/dates.js";
 import { comparePages, fieldsBlamed, showsPlanned, isClean, isReady, pickNext, pickSubmit, notOnScreen, showsAnother, splitFailures } from "../src/browser/report.js";
 import type { FieldsDump, PlannedField } from "../src/forms/fields.js";
@@ -337,5 +337,23 @@ describe("boxesToEmpty", () => {
       p({ id: "f", action: "review", key: "unknown" }),
     ];
     expect(boxesToEmpty({ fields }).map((x) => x.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("openReviews", () => {
+  // GM's school box: its list said "No Items." before anything was typed, and took the school on the second look.
+  const school: PlannedField = { id: "f0", selector: "#school", kind: "combobox", label: "School or University", required: true, optionLabel: null, action: "fill", key: "school", value: "University of Alberta", confidence: 1, note: "settled on a second look" };
+  const review = { id: "f0", selector: "#school", kind: "combobox" as const, label: "School or University", options: [] as string[], why: "no option matched the profile value" };
+  const plan = { fields: [school], reviews: [review] };
+
+  it("closes a review once the page shows the planned value", () => {
+    expect(openReviews(plan, ["University of Alberta"], [])).toEqual([]);
+  });
+
+  it("keeps it while the page shows something else, nothing, or the fill failed", () => {
+    expect(openReviews(plan, ["Other - School Not Found in List"], [])).toEqual([review]);
+    expect(openReviews(plan, [""], [])).toEqual([review]);
+    expect(openReviews(plan, ["University of Alberta"], [{ selector: "#school" }])).toEqual([review]);
+    expect(openReviews({ fields: [{ ...school, action: "review", value: null }], reviews: [review] }, ["University of Alberta"], [])).toEqual([review]);
   });
 });
