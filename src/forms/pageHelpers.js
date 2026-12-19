@@ -60,10 +60,13 @@
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, ok: r.width > 0 && r.height > 0 };
   };
+  // A PrimeVue list (Disney's Phenom forms) keeps its input clipped to nothing: the box it draws is the control.
+  const PRIME_LIST = '[data-pc-name="multiselect"], [data-pc-name="select"], [data-pc-name="dropdown"]';
+  const primeOf = (el) => (el.closest('[data-p-hidden-accessible="true"]') && el.closest(PRIME_LIST)) || null;
   // Only a dropdown's own frame counts: a looser match would land clicks on some unrelated wrapper.
   const control = (el) => {
     if (el.getAttribute("role") !== "combobox") return el;
-    const frame = el.closest('[class*="select__control"], [class$="-control"]');
+    const frame = el.closest('[class*="select__control"], [class$="-control"]') || primeOf(el);
     if (frame) return frame;
     // A search box that is only drawn while its list is open: the closed dropdown around it is what gets clicked.
     const r = el.getBoundingClientRect();
@@ -508,6 +511,13 @@
         // Selectize keeps the picks as items beside an input that stays empty.
         const selectize = el.closest(".selectize-input");
         if (selectize) return [...selectize.querySelectorAll(".item")].map(text).join(", ") || el.value || "";
+        // A PrimeVue list shows its choices as chips, or as the text of its label, which holds a placeholder while empty.
+        const prime = primeOf(el);
+        if (prime) {
+          const chips = [...prime.querySelectorAll('[data-pc-name="chip"]')].map(text).filter(Boolean);
+          const label = prime.querySelector('[data-pc-section="label"]');
+          return chips.length ? chips.join(", ") : label && !/p-placeholder/.test(String(label.className)) ? text(label) : "";
+        }
         const c = control(el);
         const single = c.querySelector('[class*="single-value"], [class*="singleValue"]');
         const multi = [...c.querySelectorAll('[class*="multi-value__label"], [class*="multiValue"]')].map(text).join(", ");

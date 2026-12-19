@@ -280,6 +280,8 @@
   const hasSuggestBox = (el) => el.tagName === "INPUT" && !!el.parentElement && !!el.parentElement.querySelector('[class*="dropdown-results" i], [class*="autocomplete" i], [class*="typeahead" i], [class*="suggestions" i]');
   // A read-only input is a date box when it, or the field around it, says date, or a calendar hangs beside it.
   const DATE_WORD = /date|calendar|datepicker|\bdob\b|birthday/i;
+  // The box a PrimeVue list draws around its hidden input: one choice, or several.
+  const PRIME_LIST = '[data-pc-name="multiselect"], [data-pc-name="select"], [data-pc-name="dropdown"]';
   const looksLikeDateBox = (el) => {
     const own = `${el.className} ${el.name} ${el.id} ${el.getAttribute("aria-label") || ""} ${el.getAttribute("data-testid") || ""}`;
     if (DATE_WORD.test(own)) return true;
@@ -349,7 +351,10 @@
     const drawnByLabel = (type === "radio" || type === "checkbox") && !visible(el) && [el.closest("label"), el.id && el.getRootNode().querySelector(`label[for="${cssEscape(el.id)}"]`), type === "checkbox" && el.closest("[role=checkbox]")].some((l) => l && visible(l));
     // A select2 list keeps the real <select> out of sight and draws its own box beside it.
     const drawnBySelect2 = tag === "select" && /select2-hidden/.test(el.className) && !!el.nextElementSibling && visible(el.nextElementSibling);
-    if (!visible(el) && type !== "file" && !drawnByLabel && !drawnBySelect2) return;
+    // A PrimeVue list (Disney's Phenom forms) keeps its input clipped to nothing inside the box it draws.
+    const prime = el.closest('[data-p-hidden-accessible="true"]') && el.closest(PRIME_LIST);
+    const drawnByPrime = !!prime && visible(prime);
+    if (!visible(el) && type !== "file" && !drawnByLabel && !drawnBySelect2 && !drawnByPrime) return;
     // A box that cannot be typed into is skipped, unless it is a date box set through a calendar
     // or a list that opens on a click (Workable draws its pickers as read-only comboboxes).
     const isCalendar = el.readOnly && isControl && tag === "input" && looksLikeDateBox(el);
@@ -387,7 +392,7 @@
       section: sectionFor(el),
     };
     // A list that takes several choices: a select with multiple, a listbox that says so, a react-select drawn for many.
-    if ((tag === "select" && el.multiple) || el.getAttribute("aria-multiselectable") === "true" || (kind === "combobox" && el.closest('[class*="is-multi"]'))) f.multiple = true;
+    if ((tag === "select" && el.multiple) || el.getAttribute("aria-multiselectable") === "true" || (kind === "combobox" && el.closest('[class*="is-multi"], [data-pc-name="multiselect"]'))) f.multiple = true;
     // For an option, the question it answers says more than the page section it sits in.
     if (kind === "checkbox" || kind === "radio") f.section = groupQuestionFor(el) || optionQuestionFor(el) || f.section;
     f.required = isRequired(el, f.label) || /[*✱]\s*$|^\s*[*✱]/.test(questionFor(el));
