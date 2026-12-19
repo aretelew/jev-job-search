@@ -589,3 +589,14 @@ describe("the highest education completed", () => {
     expect(planField(level("What is the highest level of education you have completed?"), asKey, done, j)).toMatchObject({ action: "fill" });
   });
 });
+
+describe("a search box whose list says it holds nothing", () => {
+  it("is read as a box with no options yet, so it is searched like any other", () => {
+    // Marvell's and GM's school box: Workday lists "No Items." until a search is entered.
+    const school = field({ kind: "combobox", widget: "workday-prompt", label: "School or University", required: true, options: [{ value: "No Items.", label: "No Items." }] });
+    const dump = FieldsDump.parse({ url: "https://x", fields: [school, { ...school, id: "f1", options: [{ value: "No results found", label: "No results found" }, { value: "Other", label: "Other" }] }] });
+    expect(dump.fields[0]?.options).toEqual([]);
+    expect(hasChoosableOptions(dump.fields[0] as DumpedField)).toBe(false);
+    expect(dump.fields[1]?.options.map((o) => o.label)).toEqual(["Other"]);
+  });
+});
