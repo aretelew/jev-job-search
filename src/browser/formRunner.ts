@@ -15,7 +15,7 @@ import type { JevClient } from "../jev/client.js";
 import { applyUrlFor, type Job } from "../jobs/normalize.js";
 import { greenhouseFormFor } from "../sources/ats/greenhouse.js";
 import type { Profile } from "../profile/schema.js";
-import { loadMemory, recallExact, recallForm, recallSameFields, recallSimilar, remember, saveMemory, type Recalled } from "../answers/memory.js";
+import { loadMemory, recallExact, recallForm, recallSameFields, recallSimilar, remember, repeatedLabels, saveMemory, type Recalled } from "../answers/memory.js";
 import { contextFingerprint, resolveOpenFields, type OpenField, type Resolution } from "../answers/resolve.js";
 import type { OtherRole, QueueEntry } from "../jobs/queue.js";
 import { closeTab, ensureBrowser, newBackgroundWindow, Page, sleep } from "./cdp.js";
@@ -559,6 +559,8 @@ export async function resolveJob(profile: Profile, entry: QueueEntry | null, job
     // writer again, with what the list offers, and the form is not taken as the same one resolved before.
     const turnedDown = new Set(openFields.filter((f) => UNFIT.test(f.why)).map((f) => f.selector));
     const askMemory = openFields.filter((f) => !turnedDown.has(f.selector));
+    // A label asked once per block (a work history's "Role Description") is a question about that block alone.
+    const repeated = repeatedLabels(d.fields.map((f) => f.label));
     const sameForm = formMem && !turnedDown.size ? recallForm(formMem, memoryKey, fingerprint, openFields) : null;
     let recalled = new Map<string, Recalled>();
     let resolution: Resolution;
@@ -568,11 +570,11 @@ export async function resolveJob(profile: Profile, entry: QueueEntry | null, job
     } else {
       if (mem) {
         if (formMem) recalled = recallSameFields(formMem, memoryKey, fingerprint, askMemory);
-        for (const [selector, hit] of recallExact(mem, fingerprint, company, askMemory.filter((f) => !recalled.has(f.selector)))) recalled.set(selector, hit);
+        for (const [selector, hit] of recallExact(mem, fingerprint, company, askMemory.filter((f) => !recalled.has(f.selector)), repeated)) recalled.set(selector, hit);
         const rest = askMemory.filter((f) => !recalled.has(f.selector));
         if (opts.jev && rest.length) {
           // A question worded another way: JEV says whether it is the same question. If it cannot be asked, Claude answers as before.
-          const similar = await recallSimilar(opts.jev, mem, fingerprint, company, rest, `same-question:${jobId}`).catch(() => new Map<string, Recalled>());
+          const similar = await recallSimilar(opts.jev, mem, fingerprint, company, rest, `same-question:${jobId}`, repeated).catch(() => new Map<string, Recalled>());
           for (const [selector, hit] of similar) recalled.set(selector, hit);
         }
       }
@@ -622,7 +624,7 @@ export async function resolveJob(profile: Profile, entry: QueueEntry | null, job
     });
     if (mem && !sameForm) {
       const landed = (selector: string) => !!after[plan.fields.findIndex((f) => f.selector === selector)];
-      saveMemory(remember(loadMemory(), { jobId: memoryKey, company, fingerprint, open: openFields, resolution, landed, recalled: new Set(recalled.keys()) }));
+      saveMemory(remember(loadMemory(), { jobId: memoryKey, company, fingerprint, open: openFields, resolution, landed, recalled: new Set(recalled.keys()), repeated }));
     }
     const { holds, leftBlank } = splitFailures(
       plan,

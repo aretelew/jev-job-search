@@ -166,11 +166,24 @@ export function recallSameFields(mem: MemoryFile, jobId: string, fingerprint: st
   return wholeGroupsOnly(hits, open);
 }
 
+/**
+ * The labels a form asks more than once: "Job Title", "Role Description", "I currently work here"
+ * in each block of a work history. Each one is a question about its own block, so its answer is
+ * never taken from another form, nor kept for one. Give every label on the form, not only the open ones.
+ */
+export function repeatedLabels(labels: string[]): Set<string> {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const l of labels.map(norm).filter(Boolean)) (seen.has(l) ? twice : seen).add(l);
+  return twice;
+}
+
 /** Answers to exactly these questions, given before on any form. */
-export function recallExact(mem: MemoryFile, fingerprint: string, company: string, open: OpenField[]): Map<string, Recalled> {
+export function recallExact(mem: MemoryFile, fingerprint: string, company: string, open: OpenField[], repeated: Set<string> = new Set()): Map<string, Recalled> {
   const hits = new Map<string, Recalled>();
   const byKey = new Map(mem.answers.filter((a) => a.fingerprint === fingerprint).map((a) => [a.key, a]));
   for (const f of open) {
+    if (repeated.has(norm(f.label))) continue;
     const a = byKey.get(keyOf(f, company));
     const value = a ? fits(a.value, f) : null;
     if (a && value !== null) hits.set(f.selector, { value, reusable: true, source: "same question", from: a.company });
@@ -224,11 +237,12 @@ export function sameQuestion(asked: string, candidates: Remembered[]) {
 }
 
 /** Answers to questions JEV is confident are the same as remembered ones, for the fields exact matching left open. */
-export async function recallSimilar(jev: JevClient, mem: MemoryFile, fingerprint: string, company: string, open: OpenField[], label = "same-question"): Promise<Map<string, Recalled>> {
+export async function recallSimilar(jev: JevClient, mem: MemoryFile, fingerprint: string, company: string, open: OpenField[], label = "same-question", repeated: Set<string> = new Set()): Promise<Map<string, Recalled>> {
   const hits = new Map<string, Recalled>();
   const asked = new Map<string, { f: OpenField; candidates: Remembered[] }>();
   const questions: Questions = {};
   open.forEach((f, i) => {
+    if (repeated.has(norm(f.label))) return;
     const candidates = candidatesFor(mem, fingerprint, company, f);
     if (!candidates.length) return;
     asked.set(`f${i}`, { f, candidates });
@@ -248,16 +262,17 @@ export async function recallSimilar(jev: JevClient, mem: MemoryFile, fingerprint
 /**
  * Keeps what the writer just decided. The whole resolution is kept for this form. An answer is
  * kept for other forms only when the writer marked it reusable and the page showed it afterwards
- * (a checkbox left unticked shows nothing, and that is its answer).
+ * (a checkbox left unticked shows nothing, and that is its answer), and never for a label the form
+ * asks more than once (`repeatedLabels`).
  */
-export function remember(mem: MemoryFile, args: { jobId: string; company: string; fingerprint: string; open: OpenField[]; resolution: Resolution; landed: (selector: string) => boolean; recalled?: Set<string>; at?: string }): MemoryFile {
+export function remember(mem: MemoryFile, args: { jobId: string; company: string; fingerprint: string; open: OpenField[]; resolution: Resolution; landed: (selector: string) => boolean; recalled?: Set<string>; repeated?: Set<string>; at?: string }): MemoryFile {
   const at = args.at ?? new Date().toISOString();
   mem.forms[args.jobId] = { fingerprint: args.fingerprint, openKey: openKey(args.open), fields: Object.fromEntries(args.open.map((f) => [f.selector, fieldKey(f)])), company: args.company, at, resolution: args.resolution };
   for (const a of args.resolution.answers) {
     const f = args.open.find((x) => x.selector === a.selector);
     // Only what the writer itself wrote is kept for other forms. An answer that was recalled is not
     // stored again under the new wording, so one judgement of "same question" never builds on another.
-    if (!f || !a.reusable || args.recalled?.has(a.selector)) continue;
+    if (!f || !a.reusable || args.recalled?.has(a.selector) || args.repeated?.has(norm(f.label))) continue;
     const unticked = f.kind === "checkbox" && !/^true$/i.test(a.value);
     if (!unticked && !args.landed(a.selector)) continue;
     const entry: Remembered = { key: keyOf(f, args.company), question: questionOf(f, args.company), value: f.kind === "checkbox" ? String(/^true$/i.test(a.value)) : a.value, company: args.company, jobId: args.jobId, fingerprint: args.fingerprint, at };

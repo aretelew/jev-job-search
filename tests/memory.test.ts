@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidatesFor, fits, keyOf, kindClass, MemoryFile, openKey, prune, questionOf, recallExact, recallForm, recallSameFields, recallSimilar, remember, sameQuestion, type OpenField, type Resolution } from "../src/answers/memory.js";
+import { candidatesFor, fits, keyOf, kindClass, MemoryFile, openKey, prune, questionOf, recallExact, recallForm, recallSameFields, recallSimilar, remember, repeatedLabels, sameQuestion, type OpenField, type Resolution } from "../src/answers/memory.js";
 import type { JevClient } from "../src/jev/client.js";
 
 const field = (over: Partial<OpenField> = {}): OpenField => ({ selector: "#q1", kind: "textarea", label: "Which AI tools do you use?", question: "", hint: "", required: true, maxLength: null, options: [], why: "needs writing", ...over });
@@ -120,5 +120,30 @@ describe("a question worded another way", () => {
     const never = { decide: async () => { throw new Error("JEV must not be called"); } } as unknown as JevClient;
     expect((await recallSimilar(never, mem, FP, "Globex", [field({ kind: "checkbox", label: "Which AI tools do you use?" })])).size).toBe(0);
     expect((await recallSimilar(never, empty(), FP, "Globex", [asked])).size).toBe(0);
+  });
+});
+
+describe("a label a form asks once per block", () => {
+  // A work history of three blocks, each with its own "Role Description".
+  const blocks = [0, 1, 2].map((n) => field({ selector: `#desc${n}`, label: "Role Description", why: "needs writing" }));
+  const repeated = repeatedLabels(["Job Title", "Role Description", "Job Title", " role  description", "Email"]);
+
+  it("is told by the labels of the whole form, however they are spaced or cased", () => {
+    expect([...repeated].sort()).toEqual(["job title", "role description"]);
+  });
+
+  it("is never kept for other forms, even when the writer marked it reusable", () => {
+    const answers = blocks.map((f, n) => ({ selector: f.selector, value: `role ${n}`, reusable: true }));
+    const m = remember(empty(), { jobId: "j", company: "Acme", fingerprint: FP, open: blocks, resolution: resolved(answers), landed: () => true, repeated });
+    expect(m.answers).toEqual([]);
+    // The whole form is still kept for this job.
+    expect(recallSameFields(m, "j", FP, blocks).get("#desc1")?.value).toBe("role 1");
+  });
+
+  it("is never answered from another form's answer to the same words", async () => {
+    const single = remember(empty(), { jobId: "j", company: "Acme", fingerprint: FP, open: [blocks[0] as OpenField], resolution: resolved([{ selector: "#desc0", value: "role 0", reusable: true }]), landed: () => true });
+    expect(single.answers).toHaveLength(1);
+    expect(recallExact(single, FP, "Globex", blocks, repeated).size).toBe(0);
+    expect((await recallSimilar(jevSaying("q0", 1), single, FP, "Globex", blocks, "same-question", repeated)).size).toBe(0);
   });
 });
