@@ -499,6 +499,13 @@ export const DOCUMENTS = {
   paper: { width: 8.5, height: 11 },
   /** How long one headless Chrome print may take. */
   printTimeoutMs: 30_000,
+  /** Time Chrome is given to load the template's fonts before the resume's lines are counted. */
+  measureBudgetMs: 5_000,
+  /**
+   * With resumeEdits "same_layout": rounds of sending the bullets that take more or fewer lines than the person's own
+   * back to the writer. A bullet that still does not fit after them goes back to the person's own words.
+   */
+  layoutRounds: 2,
   /** The stock templates shipped with the tool, and where a person's own go. */
   templatesShipped: path.join(ROOT, "src", "documents", "templates"),
   templatesLocal: path.join(ROOT, "documents", "templates"),

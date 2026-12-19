@@ -20,6 +20,17 @@ PDFs through the runner's own Chrome, and keeps them in
 `documents/tailored/<Company>_<Role>_<job id>/`: `resume.pdf`, `resume.md`, `cover.pdf`,
 `tailored.json`.
 
+With `resumeEdits: "light"` in the profile's `preferences`, the resume keeps
+every job, project and bullet in the profile's order and only reorders and
+uses the posting's words; the default, `"rewrite"`, picks the bullets that
+matter and cuts the rest. With `"same_layout"`, every job, project and bullet
+stays in place and any bullet may be rewritten from the facts of its own job
+or project, as long as it takes the same lines on the printed page as the
+person's own bullet there: the PDF looks like their resume with other words.
+`tailored.json` says in `keptOwnWords` how many bullets could not be made to
+fit and were left in the person's words. Use it with a template that copies
+the person's resume (see Templates below).
+
 A job id comes from `queue` or `log`. A draft that claims what the profile
 does not say is refused with the claims named; fix the profile with
 `/profile` if the claim is true, and run again.
@@ -40,7 +51,11 @@ The PDFs come from the template in use: the stock one, or one the user
 registered with `npx jev templates --add <folder> --name <name>` and chose
 with `--use <name>`. `npx jev templates` lists them. A template is a folder
 with `resume.html` and `cover.html` in the small placeholder language the
-README's "Custom resume and cover letter templates" section describes.
+section "Custom resume and cover letter templates" in `docs/CUSTOMIZE.md`
+describes. To match a resume the user already has, read their PDF (no DOCX
+needed), copy its layout and fonts into `resume.html`, keep the lines that
+never change as plain text, register it, and compare a render with the
+original before using it.
 Registering runs a test print; a template that fails is not kept.
 
 ## What you check before the user sends anything

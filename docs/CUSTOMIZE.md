@@ -27,10 +27,13 @@ The stock resume and cover letter are plain HTML with system fonts, printed to P
 | Placeholder | What it prints |
 |---|---|
 | `{{name}}`, `{{headline}}`, `{{contact}}`, `{{summary}}`, `{{skills}}` | Your name, the role in the posting's words, your contact line, the summary written for the job, the skills joined with dots (`{{#skillList}}{{.}}{{/skillList}}` for one at a time) |
-| `{{#experience}} ... {{/experience}}` | One block per job, with `{{title}}`, `{{company}}`, `{{location}}`, `{{when}}` and `{{#bullets}}{{.}}{{/bullets}}` inside |
-| `{{#projects}} ... {{/projects}}` | The same, with `{{name}}`, `{{role}}`, `{{link}}`, `{{when}}`, `{{#bullets}}` |
-| `{{#education}} ... {{/education}}` | `{{degree}}`, `{{field}}`, `{{minor}}`, `{{school}}`, `{{when}}` |
-| Cover letter: `{{date}}`, `{{company}}`, `{{role}}`, `{{greeting}}`, `{{#paragraphs}}{{.}}{{/paragraphs}}`, `{{closing}}` | |
+| `{{email}}`, `{{phone}}`, `{{city}}`, `{{website}}`, `{{websiteUrl}}`, `{{linkedin}}`, `{{github}}` | The contact line in pieces, for a header that shows only some of them. A link prints without its `https://`; `{{websiteUrl}}` is the whole link, for an `href` |
+| `{{#experience}} ... {{/experience}}` | One block per job, with `{{title}}`, `{{company}}`, `{{location}}`, `{{when}}`, `{{start}}` and `{{end}}` ("June 2026", "Present") and `{{#bullets}}{{.}}{{/bullets}}` inside |
+| `{{#projects}} ... {{/projects}}` | The same, with `{{name}}`, `{{role}}`, `{{link}}`, `{{url}}`, `{{when}}`, `{{start}}`, `{{end}}`, `{{#bullets}}` |
+| `{{#education}} ... {{/education}}` | `{{degree}}`, `{{field}}`, `{{minor}}`, `{{school}}`, `{{when}}`, `{{grad}}` ("May 2028"), `{{#expected}}...{{/expected}}` while you are still studying |
+| Cover letter: `{{date}}`, `{{company}}`, `{{role}}`, `{{greeting}}`, `{{#paragraphs}}{{.}}{{/paragraphs}}`, `{{closing}}`, and the contact pieces above | |
+
+`{{#projects.length}}...{{/projects.length}}` prints a block only when there are projects. A template may leave out the headline and the summary, and anything you write into it as plain text (coursework, interests) prints as it is on every resume. To match a resume you already have, copy its layout into `resume.html` and keep the lines that never change as text.
 
 Then register it. The tool checks every placeholder, prints a test pair from the example profile, and refuses a template that does not render or runs long:
 
@@ -59,7 +62,19 @@ npx jev apply --count 10 --submit --tailor --cover
   default.
 - The resume is built from your own bullets, reordered and cut for the
   posting, with the posting's keywords used where your profile has the same
-  thing. The cover letter names one specific thing from the posting and ties
+  thing. Set `resumeEdits` to `"light"` in your profile's `preferences` to keep
+  every job, project and bullet in your own order: the tool then only puts
+  the bullets that matter for the posting first, uses the posting's word for
+  something a bullet already says, and orders your skills by what it asks
+  for. With a template that copies your own resume's layout, the result is
+  your resume with a few edits. Set it to `"same_layout"` to let the tool
+  rewrite any bullet for the posting while the page keeps your layout: every
+  job, project and bullet stays in its place, each bullet says only what that
+  same job or project says in your profile, and Chrome counts the lines on the
+  printed page so each bullet takes exactly as many lines as yours does there.
+  A bullet the writer cannot fit after two tries goes back to your own words,
+  and a skills line that runs longer loses skills from its end. It needs a
+  template that copies your resume and prints each bullet as a list item. The cover letter names one specific thing from the posting and ties
   two or three of your facts to it.
 - **Nothing is invented.** Every number and every name of a tool, a place or
   a company in the draft is checked against your profile in code. A draft

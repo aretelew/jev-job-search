@@ -8,11 +8,17 @@ import { escapeHtml } from "./render.js";
 
 export type View = Record<string, unknown>;
 
+/** A name, or a dotted path such as projects.length: the first part is found up the stack, the rest read from it. */
 const lookup = (stack: unknown[], key: string): unknown => {
   if (key === ".") return stack[stack.length - 1];
+  const [head = "", ...rest] = key.split(".");
   for (let i = stack.length - 1; i >= 0; i--) {
     const ctx = stack[i];
-    if (ctx && typeof ctx === "object" && key in (ctx as Record<string, unknown>)) return (ctx as Record<string, unknown>)[key];
+    if (ctx && typeof ctx === "object" && head in (ctx as Record<string, unknown>)) {
+      let v: unknown = (ctx as Record<string, unknown>)[head];
+      for (const part of rest) v = v !== null && typeof v === "object" && part in (v as Record<string, unknown>) ? (v as Record<string, unknown>)[part] : undefined;
+      return v;
+    }
   }
   return undefined;
 };
@@ -59,8 +65,11 @@ export function renderTemplate(template: string, view: View): string {
 }
 
 /** The names a template may use, so a custom one can be checked before it is trusted with a real job. */
-export const RESUME_VIEW_KEYS = ["name", "headline", "contact", "summary", "skills", "skillList", "experience", "projects", "education"] as const;
-export const COVER_VIEW_KEYS = ["name", "contact", "date", "company", "role", "greeting", "paragraphs", "closing"] as const;
+const CONTACT_KEYS = ["email", "phone", "city", "website", "websiteUrl", "linkedin", "github"] as const;
+export const RESUME_VIEW_KEYS = ["name", "headline", "contact", ...CONTACT_KEYS, "summary", "skills", "skillList", "experience", "projects", "education"] as const;
+export const COVER_VIEW_KEYS = ["name", "contact", ...CONTACT_KEYS, "date", "company", "role", "greeting", "paragraphs", "closing"] as const;
+/** What a block inside the resume may print: a job's or project's fields, and a school's. */
+export const RESUME_ENTRY_KEYS = ["title", "company", "location", "when", "start", "end", "bullets", "role", "link", "url", "degree", "field", "minor", "school", "grad", "expected", "projects.length"] as const;
 
 /** The placeholders a template refers to. */
 export const placeholdersIn = (template: string): string[] => [...new Set([...template.matchAll(/\{\{[#^{]?\s*([A-Za-z_.][A-Za-z0-9_.]*)/g)].map((m) => m[1] ?? "").filter((k) => k && k !== "."))];

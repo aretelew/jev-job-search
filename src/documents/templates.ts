@@ -9,7 +9,7 @@ import path from "node:path";
 import { z } from "zod";
 import { DOCUMENTS, PATHS } from "../config.js";
 import { ProfileSchema, type Profile } from "../profile/schema.js";
-import { COVER_VIEW_KEYS, placeholdersIn, renderTemplate, RESUME_VIEW_KEYS } from "./template.js";
+import { COVER_VIEW_KEYS, placeholdersIn, renderTemplate, RESUME_ENTRY_KEYS, RESUME_VIEW_KEYS } from "./template.js";
 import { coverView, printPdf, resumeView } from "./render.js";
 import type { Tailored } from "./tailor.js";
 
@@ -49,16 +49,20 @@ export function useTemplate(name: string): Template {
 }
 
 /** What a template must refer to, so the resume still says who the person is and what they did. */
-const REQUIRED_RESUME = ["name", "contact", "experience", "education"];
+const REQUIRED_RESUME = ["name", "experience", "education"];
+/** One way to reach the person: the whole contact line, or the email or phone on their own. */
+const CONTACT_ANY = ["contact", "email", "phone"];
 const REQUIRED_COVER = ["name", "paragraphs"];
 
 /** The placeholders a template uses that the view does not offer, and the required ones it lacks. */
 export function checkTemplate(resumeHtml: string, coverHtml: string | null): string[] {
   const problems: string[] = [];
-  const resumeKeys = new Set<string>([...RESUME_VIEW_KEYS, "title", "company", "location", "when", "bullets", "role", "link", "degree", "field", "minor", "school", "projects.length"]);
+  const resumeKeys = new Set<string>([...RESUME_VIEW_KEYS, ...RESUME_ENTRY_KEYS]);
   const coverKeys = new Set<string>(COVER_VIEW_KEYS);
   for (const k of placeholdersIn(resumeHtml)) if (!resumeKeys.has(k)) problems.push(`resume.html uses {{${k}}}, which the tool does not provide`);
-  for (const k of REQUIRED_RESUME) if (!placeholdersIn(resumeHtml).includes(k)) problems.push(`resume.html never uses {{${k}}}`);
+  const used = placeholdersIn(resumeHtml);
+  for (const k of REQUIRED_RESUME) if (!used.includes(k)) problems.push(`resume.html never uses {{${k}}}`);
+  if (!CONTACT_ANY.some((k) => used.includes(k))) problems.push("resume.html never uses {{contact}}, {{email}} or {{phone}}");
   if (coverHtml !== null) {
     for (const k of placeholdersIn(coverHtml)) if (!coverKeys.has(k)) problems.push(`cover.html uses {{${k}}}, which the tool does not provide`);
     for (const k of REQUIRED_COVER) if (!placeholdersIn(coverHtml).includes(k)) problems.push(`cover.html never uses {{${k}}}`);

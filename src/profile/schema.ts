@@ -189,6 +189,14 @@ export const ProfileSchema = z.object({
     references: z.enum(["skip"]),
     /** "never" skips a form that requires one. "when_asked" writes a cover letter for this job whenever a form has a box for one, as if apply --cover. */
     coverLetter: z.enum(["never", "when_asked"]),
+    /**
+     * How far a tailored resume may move from the candidate's own. "rewrite" picks the bullets that
+     * matter for the posting and cuts the rest. "light" keeps every job, project and bullet in the
+     * profile's order and only puts the relevant bullets first and uses the posting's words.
+     * "same_layout" keeps every job, project and bullet in place and may rewrite any bullet from its
+     * own entry's facts, as long as it takes the same number of lines on the page as the person's own.
+     */
+    resumeEdits: z.enum(["rewrite", "light", "same_layout"]).default("rewrite"),
   }),
   resume: z.object({
     /** Absolute path on the machine that runs the browser. */

@@ -11,6 +11,10 @@ describe("the template language", () => {
   it("reads an outer value from inside a block, and prints nothing for a missing one", () => {
     expect(renderTemplate("{{#rows}}{{name}}:{{.}};{{/rows}}{{missing}}", { name: "N", rows: ["a", "b"] })).toBe("N:a;N:b;");
   });
+  it("reads a dotted path, so a heading can stand on whether a list has items", () => {
+    expect(renderTemplate("{{#projects.length}}<h2>Projects</h2>{{/projects.length}}", { projects: [{ name: "a" }] })).toBe("<h2>Projects</h2>");
+    expect(renderTemplate("{{#projects.length}}<h2>Projects</h2>{{/projects.length}}", { projects: [] })).toBe("");
+  });
   it("refuses an unclosed block", () => {
     expect(() => renderTemplate("{{#x}}no end", { x: [1] })).toThrow(/without its/);
   });
@@ -27,7 +31,11 @@ describe("checking a template before it is trusted", () => {
   it("names a placeholder the tool does not provide and a required one that is missing", () => {
     const problems = checkTemplate("<p>{{name}} {{salary}}</p>", "<p>{{name}}</p>");
     expect(problems).toContain("resume.html uses {{salary}}, which the tool does not provide");
-    expect(problems).toContain("resume.html never uses {{contact}}");
+    expect(problems).toContain("resume.html never uses {{contact}}, {{email}} or {{phone}}");
     expect(problems).toContain("cover.html never uses {{paragraphs}}");
+  });
+  it("takes the email alone as the way to reach the person, and the parts of the contact line", () => {
+    const resume = "{{name}} {{email}} | {{website}} {{#experience}}{{start}} - {{end}}{{/experience}} {{#projects}}{{url}}{{/projects}} {{#education}}{{grad}}{{/education}}";
+    expect(checkTemplate(resume, null)).toEqual([]);
   });
 });
