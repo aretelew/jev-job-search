@@ -94,6 +94,10 @@ customElements.define("x-radio", class extends HTMLElement {
     this.addEventListener("click", () => { for (const r of this.parentElement.querySelectorAll("x-radio")) r.setAttribute("aria-checked", String(r === this)); });
   }
 });
+// SmartRecruiters' list of several choices: the search box is slotted into a tag list, which draws each choice as a tag in its own root.
+customElements.define("spl-tags-list", class extends HTMLElement {
+  connectedCallback() { if (!this.shadowRoot) shadow(this, '<div class="items">' + (this.dataset.picked || "").split("|").filter(Boolean).map((p) => '<spl-tag label="' + p + '"></spl-tag>').join("") + '</div><slot name="suffix"></slot>'); }
+});
 customElements.define("x-button", class extends HTMLElement {
   connectedCallback() { if (!this.shadowRoot) shadow(this, '<button type="button"><slot></slot></button>'); }
 });
@@ -138,6 +142,22 @@ customElements.define("x-screening", class extends HTMLElement {
 <div data-test="footer-next"><x-button>Submit</x-button></div>
 </body></html>`;
 
+// A second page with no file box and no email box on it: only questions, and the button that sends them.
+const QUESTIONS_PAGE = SCREENING_PAGE.replace("<p>Additional attachments</p><x-dropzone></x-dropzone>", "");
+// A posting with no form, under a chat window that floats over it with a box and a button of its own.
+const CHAT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Software Engineer Intern</title></head><body>
+${COMPONENTS}
+<h1>Software Engineer Intern</h1><p>What you will do</p>
+<div style="position:fixed;right:0;bottom:0"><x-input id="chat" label="Ask us anything"></x-input><x-button>Continue</x-button></div>
+</body></html>`;
+
+// Two such lists, one with its choices made and one with none.
+const TAGS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Preliminary questions</title></head><body>
+${COMPONENTS}
+<spl-tags-list data-picked="Computer Science|Data Science"><input slot="suffix" id="major" type="text" role="combobox"></spl-tags-list>
+<spl-tags-list><input slot="suffix" id="places" type="text" role="combobox"></spl-tags-list>
+</body></html>`;
+
 // What SmartRecruiters' form page shows instead of the form when DataDome wants a person to prove themselves.
 const BOT_CHECK_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>smartrecruiters.com</title></head><body>
 <iframe src="https://geo.captcha-delivery.com/captcha/?initialCid=test" width="100%" height="500"></iframe></body></html>`;
@@ -160,7 +180,7 @@ describe.skipIf(!existsSync(BROWSER.chromePath))("a form drawn in web components
 
   beforeAll(async () => {
     // No frame is loaded: the bot check's frame is named in the page and never fetched, so the test stays offline.
-    server = createServer((req, res) => res.writeHead(200, { "content-type": "text/html", "content-security-policy": "frame-src 'none'" }).end(req.url === "/plain" ? PLAIN_PAGE : req.url === "/check" ? BOT_CHECK_PAGE : req.url === "/screening" ? SCREENING_PAGE : SHADOW_PAGE));
+    server = createServer((req, res) => res.writeHead(200, { "content-type": "text/html", "content-security-policy": "frame-src 'none'" }).end(req.url === "/plain" ? PLAIN_PAGE : req.url === "/questions" ? QUESTIONS_PAGE : req.url === "/tags" ? TAGS_PAGE : req.url === "/chat" ? CHAT_PAGE : req.url === "/check" ? BOT_CHECK_PAGE : req.url === "/screening" ? SCREENING_PAGE : SHADOW_PAGE));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     chrome = await startChrome();
@@ -229,6 +249,17 @@ describe.skipIf(!existsSync(BROWSER.chromePath))("a form drawn in web components
     page.close();
   }, 60_000);
 
+  it("reads a later page that asks for no file and no email, and not a chat window over a page with no form", async () => {
+    const page = await chrome.tab();
+    await goto(page, `${base}/questions`);
+    const d = await dump(page);
+    expect(d.fields.map((f) => f.kind)).toEqual(["text", "text", "radio", "radio"]);
+    expect(d.submitSelectors.join()).toContain("Submit");
+    await goto(page, `${base}/chat`);
+    expect((await dump(page)).fields).toEqual([]);
+    page.close();
+  }, 60_000);
+
   it("picks a choice in a radio group whose rows are slotted in, and reads it back", async () => {
     const page = await chrome.tab();
     await goto(page, `${base}/screening`);
@@ -239,6 +270,13 @@ describe.skipIf(!existsSync(BROWSER.chromePath))("a form drawn in web components
     ];
     expect(await applyFills(page, fills, example)).toEqual([]);
     expect(await shownValues(page, fills.map((f) => f.selector))).toEqual(["Yes", "No"]);
+    page.close();
+  }, 60_000);
+
+  it("reads the choices a list of several shows as tags, and none from a list left empty", async () => {
+    const page = await chrome.tab();
+    await goto(page, `${base}/tags`);
+    expect(await shownValues(page, ["#major", "#places"])).toEqual(["Computer Science, Data Science", ""]);
     page.close();
   }, 60_000);
 

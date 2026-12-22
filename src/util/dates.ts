@@ -108,7 +108,8 @@ export function hasWords(whole: string, part: string): boolean {
 }
 
 export function showsValue(want: string, shown: string): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  // A dial code is the same with a space after its plus: SmartRecruiters shows "+ 1" for "+1".
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim().replace(/^\+ (?=\d)/, "+");
   const w = norm(want);
   const s = norm(shown);
   if (!s) return false;

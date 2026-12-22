@@ -316,9 +316,16 @@
     return rows.filter((r) => !rows.some((o) => o !== r && o.contains(r))).map(text).filter(Boolean).join(", ");
   };
   // A form drawn entirely inside web components (SmartRecruiters) is read through their shadow roots. That is a page
-  // with no box of its own in sight, and with an email or a file box in a shadow root, as an application has.
-  // On any other page a shadow root holds a widget of the site's (a cookie banner, a chat), not the application.
-  const DEEP = ![...document.querySelectorAll("input:not([type=hidden]), select, textarea")].some(visible) && deepAll("input[type=email], input[type=file]").some((el) => el.getRootNode() instanceof ShadowRoot);
+  // with no box of its own in sight, and with an email or a file box in a shadow root, as an application's first page
+  // has, or with questions there and the button that sends them or goes on, as its later pages have. On any other
+  // page a shadow root holds a widget of the site's (a cookie banner, a chat), which floats over the page.
+  const inComponent = (el) => el.getRootNode() instanceof ShadowRoot;
+  const floats = (el) => { for (let n = el; n; n = up(n)) if (getComputedStyle(n).position === "fixed" || n.getAttribute("role") === "dialog") return true; return false; };
+  const FORWARD = /^(submit|next|continue|save (and|&) continue|review)\b/i;
+  const asksInComponents = () =>
+    deepAll("button").some((b) => inComponent(b) && visible(b) && FORWARD.test(text(b))) &&
+    deepAll("input:not([type=hidden]), select, textarea").some((el) => inComponent(el) && visible(el) && !floats(el));
+  const DEEP = ![...document.querySelectorAll("input:not([type=hidden]), select, textarea")].some(visible) && (deepAll("input[type=email], input[type=file]").some(inComponent) || asksInComponents());
   const all = (sel) => (DEEP ? deepAll(sel) : [...document.querySelectorAll(sel)]);
   const controls = all(`input, select, textarea, [role=combobox], [role=listbox], ${MENU_BUTTON}`);
   const containerOf = (el) => el.closest("fieldset, [class*=field i], [class*=question i], [data-field-path], [id^=question], .form-group") || el.parentElement;

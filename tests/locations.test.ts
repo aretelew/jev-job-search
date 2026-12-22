@@ -32,6 +32,10 @@ describe("which questions ask for the employer's places", () => {
     for (const q of [OFFICES, "Which office are you applying to?", "Which location are you applying for?", "Office location", "Preferred work location", "Select the cities you would be open to"]) expect(asksForPlaces(q)).toBe(true);
     for (const q of ["Where are you currently located?", "Location (City)", "How did you hear about this position?", "Which job site did you find us on?", "Are you willing to relocate?", "Select your location"]) expect(asksForPlaces(q)).toBe(false);
   });
+  it("leaves a question turned around to be asked the usual way: a preferred office is not one the candidate refuses", () => {
+    for (const q of ["Which, if any, location(s) are you not willing to work in?", "Which offices would you be unwilling to work from?", "Select any locations you can't work at"]) expect(asksForPlaces(q)).toBe(false);
+    expect(asksForPlaces("Which location(s) are you willing to work in?")).toBe(true);
+  });
   it("reads how many a question takes", () => {
     expect(capOf("Select up to 3 locations")).toBe(3);
     expect(capOf("Choose no more than two offices")).toBe(2);

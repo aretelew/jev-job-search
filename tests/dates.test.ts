@@ -74,6 +74,11 @@ describe("showsValue", () => {
     expect(showsValue("Edmonton, Alberta, Canada", "Calgary, AB, CAN")).toBe(false);
     expect(showsValue("Canada", "+1 CA")).toBe(true);
   });
+  it("reads a dial code with a space after its plus as the same code, and another code as another", () => {
+    expect(showsValue("+1", "+ 1")).toBe(true);
+    expect(showsValue("+1", "+ 11")).toBe(false);
+    expect(showsValue("+1", "+ 44")).toBe(false);
+  });
   it("rejects a box that shows something else", () => {
     expect(showsValue("May 2027", "02/27/")).toBe(false);
     expect(showsValue("Edmonton", "")).toBe(false);

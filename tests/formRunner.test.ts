@@ -233,6 +233,7 @@ describe("a box that already shows its value", () => {
     expect(rightAlready({ selector: "#c", kind: "combobox", value: "Canada" }, "Canada")).toBe(true);
     expect(rightAlready({ selector: "#p", kind: "tel", value: "7805550100" }, "(780) 555-0100")).toBe(true);
     expect(rightAlready({ selector: "#code", kind: "combobox", value: "Canada (+1)" }, "Canada (+1)")).toBe(true);
+    expect(rightAlready({ selector: "#code", kind: "combobox", value: "+1" }, "+ 1")).toBe(true);
     expect(rightAlready({ selector: "#r", kind: "radio", value: "No" }, "No")).toBe(true);
   });
 

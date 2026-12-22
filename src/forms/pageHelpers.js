@@ -63,6 +63,8 @@
   // A PrimeVue list (Disney's Phenom forms) keeps its input clipped to nothing: the box it draws is the control.
   const PRIME_LIST = '[data-pc-name="multiselect"], [data-pc-name="select"], [data-pc-name="dropdown"]';
   const primeOf = (el) => (el.closest('[data-p-hidden-accessible="true"]') && el.closest(PRIME_LIST)) || null;
+  // A SmartRecruiters list of several choices draws each one as a tag, in the shadow root of the tag list its search box is slotted into.
+  const tagsAround = (el) => { const list = el.closest("spl-tags-list"); return list && list.shadowRoot ? [...list.shadowRoot.querySelectorAll("spl-tag")].map((t) => (t.getAttribute("label") || text(t)).trim()).filter(Boolean) : []; };
   // Only a dropdown's own frame counts: a looser match would land clicks on some unrelated wrapper.
   const control = (el) => {
     if (el.getAttribute("role") !== "combobox") return el;
@@ -518,6 +520,8 @@
           const label = prime.querySelector('[data-pc-section="label"]');
           return chips.length ? chips.join(", ") : label && !/p-placeholder/.test(String(label.className)) ? text(label) : "";
         }
+        const tags = tagsAround(el);
+        if (tags.length) return tags.join(", ");
         const c = control(el);
         const single = c.querySelector('[class*="single-value"], [class*="singleValue"]');
         const multi = [...c.querySelectorAll('[class*="multi-value__label"], [class*="multiValue"]')].map(text).join(", ");

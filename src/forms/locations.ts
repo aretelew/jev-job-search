@@ -27,6 +27,8 @@ const PLACE_WORD = /\b(?:locations?|offices?|cit(?:y|ies)|sites?|hubs?|campus(?:
 const ASKS_CHOICE = /\b(?:which|select|choose|pick|prefer(?:red|ence|ences)?|interested|open to|willing|could you|can you|would you|able to|appl(?:y|ying) (?:to|for)|work (?:from|at|in|out of)|report to|relocate to|all that apply)\b/i;
 /** A question about the person, or about how they heard of the job, that happens to name a place. */
 const NOT_A_PLACE_CHOICE = /\byour (?:current |home )?location\b|\bcurrently (?:live|living|located|based|resid)|\bwhere (?:do )?you (?:live|are (?:currently )?(?:located|based))|\bresid|\bhear\b|\bheard\b|\bsource\b|\breferr|\bweb ?site\b|\bjob site\b|\bsocial\b/i;
+/** A question that turns the choice around ("which locations are you not willing to work in"): the places chosen here would say the opposite of what is true. */
+const TURNED_AROUND = /\b(?:not|never|cannot|unwilling|unable|except|excluding|exclude|avoid|rule out)\b|n['\u2019]t\b/i;
 /** A name for the employer's places that is a choice on its own: "Office location", "Work locations". */
 const WORK_PLACE = /\b(?:office|work|working|job|desired|target) locations?\b/i;
 
@@ -46,9 +48,9 @@ export type LocationQuestion = {
   fields: DumpedField[];
 };
 
-/** True when a question asks which of the employer's places the candidate would work at. */
+/** True when a question asks which of the employer's places the candidate would work at. One that asks where they would not is asked the usual way. */
 export function asksForPlaces(question: string): boolean {
-  return PLACE_WORD.test(question) && (ASKS_CHOICE.test(question) || WORK_PLACE.test(question)) && !NOT_A_PLACE_CHOICE.test(question);
+  return PLACE_WORD.test(question) && (ASKS_CHOICE.test(question) || WORK_PLACE.test(question)) && !NOT_A_PLACE_CHOICE.test(question) && !TURNED_AROUND.test(question);
 }
 
 /** An option that only stands in for a choice: "Select...", "--". */
